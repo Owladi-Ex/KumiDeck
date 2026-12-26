@@ -10,6 +10,7 @@ use axum::response::Response;
 use axum::{Extension, Json};
 use serde_json::{json, Value};
 
+use crate::actions::perangkat;
 use crate::server::balas::{ambil, galat, galat_kode, json_ok, latar};
 use crate::server::keamanan::Asal;
 use crate::server::state::App;
@@ -18,6 +19,22 @@ use crate::soundboard;
 pub async fn status() -> Response {
     match latar(soundboard::status).await {
         Ok(v) => json_ok(v),
+        Err(r) => r,
+    }
+}
+
+/// Perangkat keluaran untuk Setelan, plus nama yang dipakai mode otomatis.
+pub async fn perangkat() -> Response {
+    match latar(|| (perangkat::daftar(), perangkat::nama_otomatis())).await {
+        Ok((daftar, (volume, suara))) => json_ok(json!({
+            "ok": true,
+            "daftar": daftar
+                .iter()
+                .map(|k| json!({ "id": k.id, "nama": k.nama }))
+                .collect::<Vec<_>>(),
+            "volume": volume,
+            "suara": suara,
+        })),
         Err(r) => r,
     }
 }
@@ -51,7 +68,8 @@ pub async fn mainkan(
             persen(body.get("volume")),
         ),
     };
-    match soundboard::mainkan(app.paths.clone(), &sumber, volume).await {
+    let keluaran = &deck.settings.perangkat_suara;
+    match soundboard::mainkan(app.paths.clone(), &sumber, volume, keluaran).await {
         Ok(()) => json_ok(json!({ "ok": true })),
         Err(e) => galat(StatusCode::BAD_GATEWAY, e),
     }

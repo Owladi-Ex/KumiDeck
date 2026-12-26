@@ -2,7 +2,7 @@
 
 export const MEDIA = { playpause: "Putar atau jeda", next: "Lagu berikut", prev: "Lagu sebelumnya", stop: "Berhenti", volup: "Volume naik", voldown: "Volume turun", mute: "Bisukan" };
 export const VOLUME = { naik: "Naikkan 5%", turun: "Turunkan 5%", mute: "Bisukan atau bunyikan", set: "Setel ke angka tertentu" };
-export const MIC = { togel: "Matikan atau hidupkan", senyap: "Matikan", nyala: "Hidupkan" };
+export const MIC = { togel: "Matikan atau hidupkan", senyap: "Matikan semua", nyala: "Hidupkan" };
 export const JENDELA = { minimize: "Kecilkan", maximize: "Penuhkan", restore: "Kembalikan ukuran", kiri: "Tempel ke kiri", kanan: "Tempel ke kanan", "monitor-berikut": "Pindah ke monitor lain", "tutup-jendela": "Tutup jendela", "task-view": "Lihat semua jendela", "tampilkan-desktop": "Tampilkan desktop" };
 export const DAYA = { kunci: "Kunci layar", tidur: "Tidurkan komputer", restart: "Mulai ulang", matikan: "Matikan komputer", batal: "Batalkan matikan atau mulai ulang" };
 export const METODE = ["GET", "POST", "PUT", "PATCH", "DELETE"];

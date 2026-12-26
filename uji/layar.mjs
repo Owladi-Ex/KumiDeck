@@ -9,6 +9,9 @@ await jalan(async () => {
   const ke = (n) => d.js(`$$(".rel button").find(b=>b.textContent===${JSON.stringify(n)}).click();await T(350)`);
   const sakelar = (n) => d.js(`$$(".sakelar").find(x=>x.textContent.startsWith(${JSON.stringify(n)})).querySelector("input").click();await T(700)`);
 
+  const tanpaGambar = await d.js(`const {IKON}=await import("/js/inti/ikon.js");const pakai=(await Promise.all(["/js/inti/aksi.js","/js/desktop/templat.js","/js/desktop/inspektur.js","/js/desktop/status.js","/js/desktop/main.js","/js/remote/bawah.js"].map(async f=>(await (await fetch(f)).text()).match(/"kd?-[a-z-]+"/g)||[]))).flat().map(x=>x.slice(1,-1));return [...new Set([...Object.keys(IKON),...pakai])].flatMap(i=>[i,i+"-p"]).filter(i=>!document.getElementById(i))`);
+  cek("setiap ikon punya gambar garis dan penuh", tanpaGambar.length === 0, tanpaGambar);
+
   // tab & halaman
   for (const [i, n] of [[0, "utama"], [1, "aplikasi"]]) { await d.js(`$$(".tab")[${i}].click();await T(300)`); await d.foto("l-" + n); }
   await d.js(`$(".tab-tambah").click();await T(100)`); await d.foto("l-templat");
@@ -26,6 +29,9 @@ await jalan(async () => {
   await sakelar("Ikuti aplikasi");
   await d.js(`$$("button").find(b=>b.textContent==="Tambah aturan").click();await T(100);const i=$(".aturan input");i.value="chrome.exe";i.dispatchEvent(new Event("input"));await T(700)`);
   k = await s.deck(); cek("aturan ganti halaman tersimpan", k.settings.autoProfil && k.otomatis[0]?.proses === "chrome.exe", k.otomatis); await d.foto("l-setelan-gelap");
+  const pilihanSuara = await d.js(`const s=$$(".isian").filter(x=>/Penggeser volume mengatur|Soundboard diputar di/.test(x.textContent)).map(x=>x.querySelector("select"));s[1].append(new Option("Uji","uji-perangkat"));s[1].value="uji-perangkat";s[1].dispatchEvent(new Event("change",{bubbles:true}));await T(700);return [s.length,s[0].options[0].textContent.slice(0,8)]`);
+  k = await s.deck(); cek("pilihan perangkat suara tersimpan", pilihanSuara.join() === "2,Otomatis" && k.settings.perangkatSuara === "uji-perangkat" && k.settings.perangkatVolume === "", [pilihanSuara, k.settings.perangkatSuara]);
+  await d.js(`$$("h2").find(x=>x.textContent==="Suara").scrollIntoView()`); await d.foto("l-setelan-suara");
   await sakelar("Tetap jalan di baki"); cek("tutup ke baki", (await s.deck()).settings.tutupKeBaki === true);
   await sakelar("Buka saat Windows"); cek("mulai otomatis (mode uji)", (await s.deck()).settings.mulaiOtomatis === true);
   await d.js(`$$("button").find(b=>/Lihat cadangan/.test(b.textContent)).click();await T(400);$$("dialog button").find(b=>/Cadangkan sekarang/.test(b.textContent)).click();await T(700)`);

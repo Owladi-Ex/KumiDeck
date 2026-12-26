@@ -4,7 +4,7 @@
    - HTML dan /api/ selalu dari jaringan.
    - Desktop tidak pernah dilayani dari cache: ia satu mesin dengan servernya. */
 
-const CACHE = "kumideck-3";
+const CACHE = "kumideck-4";
 const AWAL = [
   "/favicon.svg", "/manifest.webmanifest", "/icons/icon-192.png",
   "/assets/dasar.css", "/assets/remote.css", "/assets/sprite.svg",

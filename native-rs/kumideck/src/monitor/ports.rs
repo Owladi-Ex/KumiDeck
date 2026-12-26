@@ -201,7 +201,7 @@ fn status_tcp(nilai: u32) -> String {
 
 /// Nama semua proses dalam sekali baca. Snapshot juga memuat proses sistem yang
 /// tidak boleh dibuka tanpa hak administrator.
-fn nama_semua() -> HashMap<u32, String> {
+pub fn nama_semua() -> HashMap<u32, String> {
     let mut peta = HashMap::new();
     unsafe {
         let Ok(h) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {

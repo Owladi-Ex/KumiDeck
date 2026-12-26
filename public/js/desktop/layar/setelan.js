@@ -39,6 +39,7 @@ function gambar() {
         isian("Halaman awal", pilihan([["", "Halaman terakhir dibuka"], ...toko.deck.pages.map((h) => [h.id, h.name])], s.home, (v) => set("home", v)), "Ditampilkan saat KumiDeck atau ponsel dibuka."),
         sakelar("Kunci papan", s.terkunci, (v) => set("terkunci", v), "Tombol tetap bisa ditekan, tetapi tidak bisa diubah."),
         sakelar("Bunyi ketuk", s.sound, (v) => set("sound", v))),
+      bagian("Suara", perangkatSuara(s)),
       bagian("Ganti halaman otomatis",
         sakelar("Ikuti aplikasi yang sedang dipakai", s.autoProfil, (v) => { set("autoProfil", v); gambar(); }, "Papan pindah halaman sendiri saat kamu membuka aplikasi tertentu."),
         s.autoProfil && aturan()),
@@ -85,6 +86,25 @@ function pilihWarna(s) {
       el("input", { type: "radio", name: "aksen", value: w, "aria-label": n, checked: w.toUpperCase() === kini, onchange: () => set("aksen", w) }),
       el("i", { style: { background: w } }))),
     el("label.warna.sendiri", { title: "Warna sendiri" }, lain, sendiri)));
+}
+
+/** Dua pilihan perangkat. Daftarnya menyusul karena harus ditanyakan ke Windows. */
+function perangkatSuara(s) {
+  const wadah = el("div.setelan-grup", null, el("p.redup", null, "Membaca perangkat suara…"));
+  minta("/api/audio/perangkat").then(({ daftar, volume, suara }) => {
+    const pilih = (nama, kunci, otomatis, ket) => {
+      const hilang = s[kunci] && !daftar.some((d) => d.id === s[kunci]);
+      return isian(nama, pilihan([
+        ["", otomatis ? `Otomatis (${otomatis})` : "Otomatis"],
+        ...daftar.map((d) => [d.id, d.nama]),
+        ...(hilang ? [[s[kunci], "Perangkat yang sedang tidak tersambung"]] : []),
+      ], s[kunci], (v) => set(kunci, v)), ket);
+    };
+    isikan(wadah,
+      pilih("Penggeser volume mengatur", "perangkatVolume", volume, "Otomatis berarti perangkat utama Windows."),
+      pilih("Soundboard diputar di", "perangkatSuara", suara, "Otomatis mengikuti Windows. Kalau suaranya diarahkan ke Wave Link yang sedang tertutup, dipakai perangkat utama."));
+  }).catch((e) => isikan(wadah, el("p.redup", null, e.message)));
+  return wadah;
 }
 
 async function mulaiOtomatis(ya, kotak) {

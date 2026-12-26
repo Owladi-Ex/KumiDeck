@@ -31,5 +31,8 @@ ATAU TRANSAKSI LAIN DALAM PERANGKAT LUNAK INI.
 - **Kumi Design System v1.1.0** — sistem desain yang disertakan di
   `public/kumi/`. Font **Inter** dan **Space Grotesk** berlisensi
   SIL Open Font License 1.1 (aman untuk produk komersial, boleh di-host sendiri).
+- **Phosphor Icons 2.1.1** (https://phosphoricons.com), ikon di
+  `public/assets/sprite.svg`. Hak cipta (c) 2023 Phosphor Icons, lisensi MIT
+  dengan ketentuan yang sama seperti di atas.
 - Tidak ada pustaka JavaScript pihak ketiga; seluruh kode server dan klien
   memakai Node.js dan API peramban bawaan.

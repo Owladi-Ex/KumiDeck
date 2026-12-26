@@ -3,6 +3,13 @@
 
 const SVG = "http://www.w3.org/2000/svg";
 
+/* data-ketik menyala selama pengguna berpindah dengan keyboard. */
+const NAVIGASI = /^(Tab|Enter| |Escape|Arrow\w+|Home|End|Page\w+)$/;
+addEventListener("keydown", (e) => {
+  if (!e.ctrlKey && !e.altKey && !e.metaKey && NAVIGASI.test(e.key)) document.documentElement.dataset.ketik = "";
+}, true);
+addEventListener("pointerdown", () => { delete document.documentElement.dataset.ketik; }, true);
+
 /**
  * el("button.utama", { onclick, "aria-label": "…" }, "Simpan")
  * Nilai null/undefined/false tidak dipasang; true dipasang sebagai atribut kosong.

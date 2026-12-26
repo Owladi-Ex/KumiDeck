@@ -31,7 +31,7 @@ export function pasangStatus(akar) {
   });
   b.angka = el("output");
   b.volume = el("div.st-volume", { role: "group", "aria-label": "Volume" }, b.bisu, b.geser, b.angka);
-  b.mic = el("button.st-mic", { type: "button", onclick: () => aksi({ type: "mic", mode: "togel" }) });
+  b.mic = el("button.st-mic", { type: "button", title: "Matikan atau hidupkan semua mikrofon", onclick: () => aksi({ type: "mic", mode: "togel" }) });
   b.henti = el("button.tbl.kecil.bahaya", { type: "button", hidden: true, onclick: () => minta("/api/aksi/hentikan", {}).catch(galat) }, ikon("k-stop"), "Hentikan urutan");
   b.komputer = el("span.st-komputer");
   b.ponsel = el("button.st-ponsel", { type: "button", onclick: () => keLayar("ponsel") });

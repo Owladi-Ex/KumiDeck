@@ -6,6 +6,7 @@ pub mod depan;
 pub mod http;
 pub mod keys;
 pub mod kondisi;
+pub mod perangkat;
 pub mod proses;
 
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -38,6 +39,9 @@ pub struct Konteks {
     pub port: Vec<u16>,
     pub paths: crate::core::paths::Paths,
     pub suara: Vec<SuaraItem>,
+    /// Pilihan perangkat dari Setelan; kosong berarti otomatis.
+    pub perangkat_volume: String,
+    pub perangkat_suara: String,
     generasi: u64,
 }
 
@@ -49,6 +53,8 @@ impl Konteks {
             port: vec![app.port, app.https_port],
             paths: app.paths.clone(),
             suara: deck.soundboard.clone(),
+            perangkat_volume: deck.settings.perangkat_volume.clone(),
+            perangkat_suara: deck.settings.perangkat_suara.clone(),
             generasi: GENERASI.load(Ordering::SeqCst),
         }
     }
@@ -158,7 +164,11 @@ fn kerjakan(aksi: &Aksi, ctx: &Konteks, dalam: usize) -> Hasil {
             };
             Hasil::dari(proses::daya(cmd), pesan)
         }
-        "volume" => match audio::atur(aksi.mode.as_deref().unwrap_or("naik"), aksi.nilai) {
+        "volume" => match audio::atur(
+            aksi.mode.as_deref().unwrap_or("naik"),
+            aksi.nilai,
+            &ctx.perangkat_volume,
+        ) {
             Ok(Some((persen, mute))) => Hasil {
                 volume: Some(json!({ "persen": persen, "mute": mute })),
                 ..Hasil::ok(if mute {
@@ -172,7 +182,7 @@ fn kerjakan(aksi: &Aksi, ctx: &Konteks, dalam: usize) -> Hasil {
         },
         "mic" => match audio::mikrofon(aksi.mode.as_deref().unwrap_or("togel")) {
             Ok(senyap) => Hasil::ok(if senyap {
-                "Mikrofon disenyapkan."
+                "Semua mikrofon dimatikan."
             } else {
                 "Mikrofon dinyalakan."
             }),
@@ -233,6 +243,7 @@ fn suara(id: &str, ctx: &Konteks) -> Hasil {
         ctx.paths.clone(),
         &item.sumber,
         item.volume,
+        &ctx.perangkat_suara,
     )) {
         Ok(()) => Hasil::ok(format!("Memutar {}.", item.name)),
         Err(e) => Hasil::gagal(e),
@@ -284,6 +295,8 @@ mod uji {
                 std::env::temp_dir().join(format!("kd-aksi-{}", uuid::Uuid::new_v4())),
             ),
             suara: Vec::new(),
+            perangkat_volume: String::new(),
+            perangkat_suara: String::new(),
             generasi: GENERASI.load(Ordering::SeqCst),
         }
     }

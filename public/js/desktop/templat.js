@@ -11,20 +11,20 @@ export const TEMPLAT = [
     tombol: [
       { widget: { type: "media" }, label: "Lagu", icon: "kd-music", span: { c: 2, r: 1 } }, null,
       media("Sebelumnya", "k-prev", "prev"), media("Putar / jeda", "k-play", "playpause", "accent"), media("Berikutnya", "k-next", "next"),
-      { label: "Volume turun", icon: "k-volume-off", action: { type: "volume", mode: "turun" } },
+      { label: "Volume turun", icon: "k-volume-low", action: { type: "volume", mode: "turun" } },
       { label: "Volume naik", icon: "k-volume", action: { type: "volume", mode: "naik" } },
-      { label: "%volume%", icon: "k-volume", action: { type: "volume", mode: "mute" } },
+      { label: "%volume%", icon: "k-volume-off", action: { type: "volume", mode: "mute" } },
     ],
   },
   {
     nama: "Rapat", ket: "Mikrofon, kamera, dan berbagi layar di Zoom", halaman: "Rapat",
     tombol: [
       { label: "%mic%", icon: "kd-mic", variant: "accent", action: { type: "mic", mode: "togel" } },
-      pintas("Kamera", "k-video", "alt+v"), pintas("Bagikan layar", "k-monitor", "alt+s"),
-      pintas("Angkat tangan", "k-bell", "alt+y"), pintas("Obrolan", "k-comment", "alt+h"),
+      pintas("Kamera", "k-video", "alt+v"), pintas("Bagikan layar", "k-screencast", "alt+s"),
+      pintas("Angkat tangan", "k-hand", "alt+y"), pintas("Obrolan", "k-comment", "alt+h"),
       { label: "Hening total", icon: "k-volume-off", action: { type: "volume", mode: "mute" } },
       { widget: { type: "jam" }, label: "Jam", icon: "k-clock" },
-      { label: "Keluar rapat", icon: "k-close", variant: "dark", action: { type: "hotkey", combo: "alt+q" } },
+      { label: "Keluar rapat", icon: "k-phone", variant: "dark", action: { type: "hotkey", combo: "alt+q" } },
     ],
   },
   {
@@ -32,15 +32,15 @@ export const TEMPLAT = [
     tombol: [
       jendela("Tempel kiri", "k-arrow-left", "kiri"), jendela("Penuhkan", "k-maximize", "maximize"), jendela("Tempel kanan", "k-arrow-right", "kanan"),
       jendela("Kecilkan", "k-minus", "minimize"), jendela("Monitor lain", "k-monitor", "monitor-berikut"), jendela("Semua jendela", "k-layers", "task-view"),
-      jendela("Desktop", "k-home", "tampilkan-desktop"), pintas("Tangkapan layar", "k-camera", "win+shift+s"),
+      jendela("Desktop", "k-desktop", "tampilkan-desktop"), pintas("Tangkapan layar", "k-screenshot", "win+shift+s"),
       { label: "Kunci layar", icon: "k-lock", variant: "dark", action: { type: "daya", cmd: "kunci" } },
     ],
   },
   {
     nama: "Menyunting", ket: "Salin, tempel, urungkan, simpan", halaman: "Menyunting",
     tombol: [
-      pintas("Salin", "k-copy", "ctrl+c"), pintas("Tempel", "k-upload", "ctrl+v"), pintas("Urungkan", "k-undo", "ctrl+z"), pintas("Ulangi", "k-redo", "ctrl+y"),
-      pintas("Simpan", "k-check", "ctrl+s"), pintas("Cari", "k-search", "ctrl+f"), pintas("Pilih semua", "k-list", "ctrl+a"), pintas("Cetak", "k-file", "ctrl+p"),
+      pintas("Salin", "k-copy", "ctrl+c"), pintas("Tempel", "k-clipboard", "ctrl+v"), pintas("Urungkan", "k-undo", "ctrl+z"), pintas("Ulangi", "k-redo", "ctrl+y"),
+      pintas("Simpan", "k-save", "ctrl+s"), pintas("Cari", "k-search", "ctrl+f"), pintas("Pilih semua", "k-list", "ctrl+a"), pintas("Cetak", "k-printer", "ctrl+p"),
     ],
   },
   {

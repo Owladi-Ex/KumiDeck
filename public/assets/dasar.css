@@ -50,7 +50,10 @@ button:disabled { cursor: default; opacity: .4; }
 a { color: var(--aksen-teks); }
 small { font-size: 12px; color: var(--redup); }
 code { font: 13px/1.5 Consolas, "Cascadia Mono", monospace; }
-:focus-visible { outline: 2px solid var(--aksen-teks); outline-offset: 2px; }
+/* Cincin fokus mengikuti data-ketik dari dom.js, bukan tebakan browser: tombol
+   media yang kita kirim ke Windows juga dihitung browser sebagai keyboard. */
+:focus-visible { outline: none; }
+:where(:root[data-ketik]) :focus-visible, :where(textarea, select, input:not([type="range"], [type="checkbox"], [type="radio"])):focus-visible { outline: 2px solid var(--aksen-teks); outline-offset: 2px; }
 ::selection { background: color-mix(in oklab, var(--aksen) 30%, transparent); }
 .redup { color: var(--redup); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

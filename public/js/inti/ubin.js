@@ -59,7 +59,7 @@ export function gambarIkon(id, kelas) {
   const u = urai(id);
   return u.url
     ? el("img.ikon", { src: u.url, alt: "", draggable: "false", class: kelas })
-    : ikon(u.sprite, kelas);
+    : ikon(u.sprite + "-p", kelas);
 }
 
 /** Isi widget: teks besar, keterangan kecil, dan batang 0–100 kalau ada. */
