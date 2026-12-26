@@ -3,6 +3,38 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan
 versi mengikuti [SemVer](https://semver.org/lang/id/).
 
+## [3.0.1] - 2026-12-26
+
+### Diubah
+
+- **Tombol mikrofon mematikan semua mikrofon sekaligus**, bukan hanya yang utama,
+  jadi "Mic mati" juga berlaku untuk aplikasi yang memakai mikrofon lain. Mikrofon
+  yang sudah kamu matikan sendiri tetap mati saat yang lain dihidupkan lagi.
+- **Semua ikon digambar ulang** (Phosphor Icons): pejal di ubin supaya terbaca dari
+  jauh, garis tebal di menu. Ikon lama di papanmu otomatis ikut berganti.
+
+### Ditambahkan
+
+- **Pilihan perangkat suara di Setelan**: perangkat yang diatur penggeser volume
+  dan tempat soundboard diputar. Bawaannya otomatis.
+- Sekitar 60 ikon baru, termasuk kalkulator, papan klip, siaran, Discord, Spotify,
+  YouTube, dan Steam.
+
+### Diperbaiki
+
+- **Penggeser volume tidak berpengaruh** kalau Windows atau mixer seperti Elgato
+  Wave Link mengarahkan KumiDeck ke kanal sendiri. Yang diatur kanal itu, bukan
+  headphone. Sekarang selalu perangkat utama Windows.
+- **Soundboard tidak terdengar** saat suaranya diarahkan ke Wave Link yang sedang
+  tertutup. Sekarang diputar di perangkat utama; kalau Wave Link terbuka, tetap
+  lewat kanalnya.
+- **Tombol yang baru diklik tampak nyangkut** dengan bingkai menyala, terutama
+  tombol musik. Bingkai fokus sekarang hanya tampil saat memakai keyboard.
+- Berkas suara yang rusak memberi pesan yang jelas.
+
+APK Remote 3.0.1 (versionCode 301) isinya sama dengan 3.0.0; ikon baru dimuat dari
+komputer, jadi APK lama tetap bisa dipakai.
+
 ## [3.0.0] - 2026-12-26
 
 **"Rombak"**: tampilan ditulis ulang, celah keamanan ditutup, dan bug yang
