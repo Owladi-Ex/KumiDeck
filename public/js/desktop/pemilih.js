@@ -75,7 +75,7 @@ export function pilihIkon({ kini, target, saatPilih }) {
     const q = cari.value.trim().toLowerCase();
     const cocok = Object.entries(IKON).filter(([id, kata]) => !q || kata.includes(q) || id.includes(q));
     isikan(kisi, cocok.length
-      ? cocok.map(([id, kata]) => el("button.ikon-pilih", { type: "button", title: kata.split(" ")[0], "aria-label": kata, "aria-pressed": String(id === kiniId), onclick: () => pakai(id) }, ikon(id)))
+      ? cocok.map(([id, kata]) => el("button.ikon-pilih", { type: "button", title: kata.split(" ")[0], "aria-label": kata, "aria-pressed": String(id === kiniId), onclick: () => pakai(id) }, ikon(id + "-p")))
       : el("p.redup", null, "Tidak ada ikon yang cocok. Kamu bisa mengunggah gambar sendiri."));
   };
   const gambarMilik = (daftar) => isikan(milik,

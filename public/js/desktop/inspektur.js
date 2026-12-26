@@ -80,11 +80,11 @@ const SERING = [
   { label: "Putar / jeda", icon: "k-play", action: { type: "media", cmd: "playpause" } },
   { label: "Lagu berikut", icon: "k-next", action: { type: "media", cmd: "next" } },
   { label: "Volume naik", icon: "k-volume", action: { type: "volume", mode: "naik" } },
-  { label: "Volume turun", icon: "k-volume-off", action: { type: "volume", mode: "turun" } },
+  { label: "Volume turun", icon: "k-volume-low", action: { type: "volume", mode: "turun" } },
   { label: "%mic%", icon: "kd-mic", action: { type: "mic", mode: "togel" }, nama: "Bisukan mikrofon" },
-  { label: "Tangkapan layar", icon: "k-camera", action: { type: "hotkey", combo: "win+shift+s" } },
+  { label: "Tangkapan layar", icon: "k-screenshot", action: { type: "hotkey", combo: "win+shift+s" } },
   { label: "Kunci layar", icon: "k-lock", action: { type: "daya", cmd: "kunci" } },
-  { label: "Tampilkan desktop", icon: "k-monitor", action: { type: "jendela", cmd: "tampilkan-desktop" } },
+  { label: "Tampilkan desktop", icon: "k-desktop", action: { type: "jendela", cmd: "tampilkan-desktop" } },
 ];
 
 function panelIsi() {

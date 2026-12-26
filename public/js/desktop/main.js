@@ -78,7 +78,7 @@ let modulKini = null;
 function gambarRel() {
   isikan($(".rel"), Object.entries(LAYAR).map(([id, l]) => el("button", {
     type: "button", class: id === "setelan" ? "bawah" : "", "aria-current": id === toko.layar ? "page" : null, onclick: () => keLayar(id),
-  }, ikon(l.ikon), el("span", null, l.nama))));
+  }, ikon(l.ikon + (id === toko.layar ? "-p" : "")), el("span", null, l.nama))));
 }
 
 function gambarLayar() {
