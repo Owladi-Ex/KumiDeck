@@ -51,7 +51,7 @@ public class MainActivity extends Activity {
     private static final String PREFS = "kumideck-remote";
     private static final String KEY_ASAL = "asal"; /* scheme://host:port */
     private static final String AKSI_SETUP = "id.kumideck.remote.SETUP";
-    private static final String VERSI = "2.4.0";
+    private static final String VERSI = "3.0.0";
 
     /* Palet terang Rangka. Layar QR memakai warnanya sendiri karena berada di
        atas pratinjau kamera. */

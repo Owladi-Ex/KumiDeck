@@ -1,48 +1,24 @@
-# Berkas yang tidak ikut disimpan di repositori (publik)
-
-# Data lokal pengguna: kode pasangan, papan, ikon unggahan, suara, sertifikat TLS
-# (garis miring di depan = hanya folder data/ di akar repo; folder Data/ di
-# dalam kode -- native/KumiDeck/Data -- tetap ikut repositori.)
+# Data lokal: papan, token ponsel, ikon, suara, sertifikat. Garis miring di
+# depan = hanya folder data/ di akar repo, bukan src/data/.
 /data/
 
-# --- Internal / rencana rilis (tidak untuk konsumsi publik) ---
-scripts/
-buat-exe.cmd
-buat-installer.cmd
-rilis.cmd
-CONTRACT.md
-README-lokal.md
-RENCANA.md
-
-# Hasil build rilis (dibuat ulang oleh rilis.cmd / buat-exe.cmd)
+# Hasil build
 _rilis/
 _exe/
-build/
-dist/
-
-# Hasil build aplikasi native (.NET)
-native/**/bin/
-native/**/obj/
-native/**/publish/
-
-# Hasil build APK Android Remote (dibuat ulang oleh android/build-apk.ps1)
+native-rs/**/target/
 android/build/
 android/out/
 
-# Dependensi build (dipasang otomatis oleh scripts/buat-exe.ps1)
-node_modules/
-package-lock.json
+# Catatan pribadi
+CONTRACT.md
+README-lokal.md
+RENCANA.md
+Documentation/
 
-# Berkas sistem & sementara
+# Sistem dan sementara
+node_modules/
 Thumbs.db
 desktop.ini
 .DS_Store
 *.log
 *.tmp
-
-# Hasil build inti Rust (cargo)
-native-rs/**/target/
-
-# Catatan internal (Obsidian)
-Documentation/
-

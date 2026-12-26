@@ -1,373 +1,75 @@
-/* Remote ponsel: Rangka penuh layar, tanpa cangkang jendela. */
+/* Layar ponsel. */
 
-body.kd-remote-page {
-  min-height: 100dvh;
-  background: var(--bg-muted);
-  overscroll-behavior: none;
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+body {
+  display: flex; flex-direction: column; height: 100dvh; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
+body:not(.siap) > :is(.atas, main, .bawah), .siap > .tunggu, #lapis-pasangan:not([hidden]) ~ .tunggu { display: none; }
+.tunggu { flex: 1; display: grid; place-content: center; justify-items: center; gap: 16px; padding: 32px; text-align: center; color: var(--redup); }
 
-.kd-phone-app {
-  width: 100%;
-  max-width: 100%;
-  height: 100dvh;
-  margin: 0 auto;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-}
+.atas { display: flex; align-items: center; min-height: 52px; padding: 0 6px 0 10px; }
+.atas .tbl-ikon { width: 44px; height: 44px; }
+.tab-daftar { flex: 1; display: flex; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.tab { display: inline-flex; align-items: center; gap: 7px; flex: none; min-height: 44px; padding: 0 14px; color: var(--redup); font-size: 16px; }
+.tab[aria-selected="true"] { color: var(--tinta); font-weight: 600; box-shadow: inset 0 -3px 0 var(--aksen); }
+.jejak { flex: 1; display: flex; align-items: center; gap: 4px; font-size: 17px; min-width: 0; }
+.jejak strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.putus { display: none; padding: 6px 16px; background: color-mix(in oklab, #e0a100 20%, var(--dasar)); text-align: center; font-size: 13px; }
+.terputus .putus { display: block; }
 
-/* Bingkai ponsel hanya untuk peramban desktop; ponsel sungguhan selalu penuh. */
-@media (min-width: 641px) and (hover: hover) and (pointer: fine) {
-  .kd-phone-app {
-    max-width: 640px;
-    height: min(900px, calc(100dvh - 24px));
-    margin: 12px auto;
-    border: 1px solid var(--line-strong);
-    border-radius: 32px;
-    box-shadow: var(--shadow-shell);
-  }
-}
+main { flex: 1; min-height: 0; display: flex; }
+.papan { flex: 1; display: flex; min-width: 0; padding: 6px 8px; }
+.papan-grid { touch-action: none; --jarak: clamp(8px, 2.4cqmin, 14px); --tepi: 10px; grid-template-columns: repeat(var(--kolom), min(var(--lb), var(--tb) * 1.5, 260px)); grid-template-rows: repeat(var(--baris), min(var(--tb), var(--lb) * 1.25, 220px)); }
+.papan-kosong { position: absolute; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; color: var(--redup); }
+.terputus .papan-grid { opacity: .55; }
 
-/* Layar penuh mengisi seluruh layar, termasuk di peramban desktop: bingkai
-   640 px tidak berlaku lagi saat kios, kalau tidak papan mengambang kecil di
-   tengah latar kosong. */
-.kd-phone-app.is-kiosk {
-  max-width: 100%;
-  height: 100dvh;
-  margin: 0;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-}
+.suara-kisi { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); grid-auto-rows: 72px; gap: 10px; padding: 10px 12px; overflow-y: auto; align-content: start; }
+.suara { display: flex; align-items: center; gap: 12px; padding: 0 14px; border-radius: 12px; background: var(--dasar); border: 1px solid var(--garis); text-align: left; font-size: 15px; }
+.suara span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.25; }
+.suara .ikon + .ikon { display: none; }
+.suara.memutar { background: var(--aksen); color: var(--di-aksen); border-color: transparent; }
+.suara.memutar .ikon { display: none; }
+.suara.memutar .ikon + .ikon { display: block; }
 
-.kd-phone-app .kd-phone-head {
-  padding-top: max(14px, env(safe-area-inset-top));
-}
+.bawah { display: grid; gap: 2px; padding: 8px 16px 12px; }
+.bawah .tbl-ikon { width: 46px; height: 46px; border-radius: 50%; }
+.bawah .ikon { width: 21px; height: 21px; }
+.musik, .suara-baris, .volume { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.lagu { flex: 1; display: grid; min-width: 0; }
+.lagu > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lagu b { font-weight: 600; font-size: 15px; }
+.musik .putar { background: var(--aksen); color: var(--di-aksen); }
+.volume { flex: 1; gap: 6px; margin-left: -12px; }
+.volume input { height: 44px; }
+.volume input::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; }
+.volume input::-webkit-slider-thumb { width: 24px; height: 24px; margin-top: -8px; }
+.volume.bisu input { opacity: .45; }
+.mic.mati { color: var(--bahaya); }
+.mic { margin-left: auto; }
+.henti { justify-self: center; min-height: 44px; margin-bottom: 6px; }
+.pesan-wadah { bottom: 130px; }
+.pesan { font-size: 15px; }
+.menu-item { min-height: 46px; }
+.menu { min-width: 250px; }
 
-.kd-phone-app .kd-phone-body {
-  padding-bottom: max(10px, env(safe-area-inset-bottom));
-}
-
-.kd-phone-app .kd-phone-tabbar {
-  padding-bottom: max(12px, env(safe-area-inset-bottom));
-}
-
-/* Target sentuh di ponsel minimal 44 px (pedoman iOS/Android). Desktop boleh
-   32 px karena memakai kursor. */
-.kd-phone-app .kd-ghost-btn { width: 44px; height: 44px; }
-.kd-phone-app .kd-ghost-btn .icon { width: 19px; height: 19px; }
-.kd-phone-app .kd-phone-tabbar button { min-height: 48px; }
-.kd-phone-app .kd-phone-tabs .tab { height: 38px; padding: 0 14px; font-size: 12.5px; }
-.kd-phone-app .kd-phone-vol input[type="range"] { height: 44px; }
-/* Setelan: segmen tema dan tombol aksi juga harus selebar jari. */
-.kd-phone-app .kd-seg button { min-height: 44px; padding: 0 16px; }
-.kd-phone-app .kd-phone-panel .btn { min-height: 44px; }
-/* Tombol "Pasangkan" di lapis pasangan juga sesuaikan jari. */
-.kd-rm-card .btn { min-height: 48px; }
-
-/* Ponsel mendatar: layar lebar tapi pendek. Kepala, tab, dan kaki dirapatkan
-   supaya papan tetap jadi bagian terbesar layar. */
-.kd-phone-foot-strip {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  width: 100%;
-  /* Media dan volume adalah satu dek kontrol, bukan dua baris lepas di latar
-     yang sama dengan papan. Garis ini yang memisahkan "papan" dari "kendali". */
-  margin-top: 4px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
-}
-/* Slot kosong di Remote tidak bisa diisi dari ponsel; tanda plus akan jadi
-   tombol yang tidak melakukan apa-apa. Biarkan samar supaya bentuk papan
-   utuh, tanpa ajakan yang bohong. */
-.kd-phone-app .kd-empty {
-  border-color: color-mix(in srgb, var(--line) 70%, transparent);
-  background: transparent;
+@media (orientation: landscape) and (max-height: 560px) {
+  .atas { min-height: 42px; }
+  .tab { min-height: 40px; }
+  .papan { padding: 2px 8px; }
+  .bawah { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 20px; padding: 2px 16px 4px; }
+  .henti { grid-column: 1 / -1; min-height: 38px; }
+  .bawah .tbl-ikon { width: 40px; height: 40px; }
+  .pesan-wadah { bottom: 62px; }
 }
 
-@media (orientation: landscape) and (max-height: 680px) {
-  .kd-phone-app .kd-phone-head { padding: 4px 12px 1px; min-height: 28px; }
-  /* Layar mendatar pendek: tombol 44 px memakan kepala yang cuma 28 px. */
-  .kd-phone-app .kd-ghost-btn { width: 30px; height: 30px; }
-  .kd-phone-app .kd-ghost-btn .icon { width: 15px; height: 15px; }
-  .kd-phone-app .kd-phone-tabbar button { min-height: 34px; }
-  .kd-phone-app .kd-phone-vol input[type="range"] { height: 24px; }
-  .kd-phone-app .kd-phone-head b { font-size: 12px; line-height: 14px; }
-  .kd-phone-app .kd-phone-head span { font-size: 9.5px; }
-  .kd-phone-app .kd-phone-tabs { padding: 0 8px 2px; min-height: 24px; }
-  .kd-phone-app .kd-phone-tabs .tab { height: 22px; padding: 0 7px; font-size: 10.5px; }
-  .kd-phone-app .kd-phone-body { padding: 0 8px 2px; gap: 4px; overflow: hidden; }
-  .kd-phone-foot-strip {
-    flex-direction: row;
-    align-items: center;
-    gap: 8px;
-    max-width: 680px;
-    margin-inline: auto;
-  }
-  .kd-phone-foot-strip .kd-phone-now {
-    flex: 1;
-    min-width: 0;
-    margin-top: 0;
-    height: 28px;
-    padding: 2px 8px;
-    gap: 6px;
-  }
-  .kd-phone-foot-strip .kd-phone-now .kd-ava { width: 22px; height: 22px; border-radius: 6px; }
-  .kd-phone-foot-strip .kd-phone-now .kd-ava .icon { width: 12px; height: 12px; }
-  .kd-phone-foot-strip .kd-phone-now b { font-size: 10.5px; line-height: 14px; }
-  .kd-phone-foot-strip .kd-phone-now span { display: none; }
-  .kd-phone-foot-strip .kd-phone-vol {
-    width: 200px;
-    flex-shrink: 0;
-    height: 28px;
-    padding: 0 6px;
-    gap: 5px;
-  }
-  .kd-phone-app .kd-phone-tabbar { padding: 2px 8px max(2px, env(safe-area-inset-bottom)); min-height: 34px; }
-  .kd-phone-app .kd-phone-tabbar button { padding: 1px 8px; font-size: 9.5px; gap: 1px; }
-  .kd-phone-app .kd-phone-tabbar .icon { width: 16px; height: 16px; }
-  .kd-phone-app .kd-phone-panel { padding-bottom: 2px; }
-}
-
-/* Panel Suara dan Setelan memakai ruang gulir yang sama dengan papan. */
-.kd-phone-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-height: 0;
-  overflow-y: auto;
-  padding-bottom: 4px;
-}
-.kd-phone-panel[hidden] { display: none; }
-
-.kd-phone-panel .kd-set-card { padding: 14px 16px; }
-.kd-phone-panel .kd-set-card + .kd-set-card { margin-top: 0; }
-.kd-phone-panel .kd-sb { padding: 0; }
-
-/* Baris soundboard di ponsel: tombol utuh selebar panel, teks rata kiri.
-   Markup memakai kelas desktop (.kd-sb-row/.kd-play/.kd-sb-main) supaya satu
-   gaya dipakai bersama; di sini hanya ukuran dan perataan sentuh yang
-   disesuaikan. */
-.kd-phone-panel .kd-sb-row {
-  width: 100%;
-  min-height: 56px;
-  padding: 10px 12px;
-  text-align: left;
-  color: var(--text);
-  font: inherit;
-  cursor: pointer;
-}
-.kd-phone-panel .kd-sb-row:active {
-  border-color: var(--brand);
-  background: var(--brand-soft);
-}
-.kd-phone-panel .kd-sb-row .kd-play { width: 40px; height: 40px; }
-.kd-phone-panel .kd-sb-row .kd-play .icon { width: 17px; height: 17px; }
-.kd-phone-panel .kd-sb-row .kd-sb-main b { font: 600 14px/19px var(--font-sans); }
-.kd-phone-panel .kd-sb-row .kd-sb-meta { font-size: 12px; }
-
-/* Baris media di kaki papan: judul, artis, tombol putar/jeda. */
-.kd-rm-now-teks { min-width: 0; flex: 1; }
-.kd-rm-now-teks b,
-.kd-rm-now-teks span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Lapis pasangan: tampil saat belum ada token atau token ditolak. */
-.kd-rm-veil {
-  position: fixed;
-  inset: 0;
-  z-index: 300;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background: color-mix(in srgb, var(--bg-muted) 88%, transparent);
-  backdrop-filter: blur(6px);
-}
-.kd-rm-veil[hidden] { display: none; }
-
-.kd-rm-card {
-  width: min(400px, 100%);
-  padding: 24px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-lg);
-  background: var(--bg-card);
-  box-shadow: var(--shadow-lift);
-}
-.kd-rm-card .kd-mark {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  margin-bottom: 14px;
-  border-radius: var(--r-sm);
-  background: var(--brand-soft);
-  color: var(--brand-text);
-}
-.kd-rm-card .kd-mark .icon { width: 22px; height: 22px; }
-.kd-rm-card h2 { margin: 0 0 6px; font: 600 19px/25px var(--font-display); }
-.kd-rm-card form {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 18px 0 14px;
-}
-.kd-rm-label {
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-3);
-}
-.kd-rm-input {
-  height: 48px;
-  padding: 0 14px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-sm);
-  background: var(--bg-input);
-  font: 600 20px/48px var(--font-mono);
-  letter-spacing: 0.18em;
-  text-align: center;
-  color: var(--text);
-}
-.kd-rm-input:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 1px;
-}
-.kd-rm-galat {
-  font-size: 12px;
-  color: var(--danger);
-}
-.kd-rm-galat[hidden] { display: none; }
-
-/* Papan Remote memakai kolom papan sesungguhnya, bukan 5 kolom pratinjau. */
-.kd-phone-stage {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  /* `safe center`: di tengah saat muat, tapi menempel ke atas saat papan
-     lebih tinggi dari ruang — tanpa `safe`, baris teratas terpotong dan
-     tidak bisa dijangkau gulir. */
-  justify-content: safe center;
-  min-height: 0;
-  flex: 1 1 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  padding: 2px 4px;
-}
-
-.kd-phone-app .kd-board {
-  --kd-cols: var(--kd-cols-rm, 5);
-  grid-template-columns: repeat(var(--kd-cols), minmax(0, 1fr));
-  margin-inline: auto;
-  align-content: center;
-  justify-content: center;
-}
-.kd-phone-app .kd-tile,
-.kd-phone-app .kd-empty {
-  aspect-ratio: 1 / 1;
-  box-sizing: border-box;
-}
-.kd-phone-app .kd-tile[data-span] { aspect-ratio: auto; }
-
-.kd-phone-app .kd-tile-ico .icon {
-  width: clamp(18px, 30cqi, 34px);
-  height: clamp(18px, 30cqi, 34px);
-}
-.kd-phone-app .kd-tile-label {
-  /* 9 px minimum memaksa "Terimakasih" pecah di tengah kata pada ubin 63 px
-     (ponsel mendatar). 8 px membuat kata utuh muat dalam dua baris. */
-  font-size: clamp(8px, 14cqi, 13px);
-  line-height: 1.15;
-  word-break: break-word;
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
-
-/* Ubin Remote adalah tombol sentuh, bukan kertas datar: garis dan bayangan
-   tipis memberi tahu bahwa ia bisa ditekan. Ini satu-satunya bayangan di
-   layar, jadi tidak bersaing dengan apa pun. */
-.kd-phone-app .kd-tile {
-  border-color: var(--line);
-  box-shadow: 0 1px 2px rgba(24, 28, 76, 0.06);
-  /* Ubin Remote bisa 63 px di ponsel mendatar. Padding tetap 10/9 px memakan
-     sepertiga ubin dan label terdorong keluar. Skala padding & jeda ikut lebar
-     ubin: 63 px -> 5/4 px, 112 px -> 10/9 px (sama dengan desktop). */
-  padding: clamp(4px, 9cqi, 10px) clamp(3px, 7cqi, 8px) clamp(4px, 8cqi, 9px);
-  gap: clamp(2px, 4cqi, 4px);
-}
-[data-theme="dark"] .kd-phone-app .kd-tile {
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
-}
-.kd-phone-app .kd-tile:active {
-  box-shadow: none;
-}
-/* Slot kosong di Remote tidak bisa diisi dari ponsel; tanda plus akan jadi
-   tombol yang tidak melakukan apa-apa, jadi ikonnya dibuang. */
-.kd-phone-app .kd-empty .icon { display: none; }
-
-/* Layar penuh: sisakan papan dan satu tombol bulat untuk keluar. */
-.kd-phone-app.is-kiosk .kd-phone-head {
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: auto;
-  z-index: 90;
-  padding: max(8px, env(safe-area-inset-top)) 8px 8px;
-  background: transparent;
-}
-.kd-phone-app.is-kiosk .kd-phone-title,
-.kd-phone-app.is-kiosk #kdRmUlang { display: none; }
-.kd-phone-app.is-kiosk #kdRmKios {
-  width: 44px;
-  height: 44px;
-  border-radius: 999px;
-  /* Ubin kios bisa selebar 254 px dan berwarna sama dengan tombol ini, jadi
-     cincin + bayangan yang membuatnya terbaca sebagai kendali di atas papan,
-     bukan bagian dari ubin. 44 px juga ambang sentuh jari. */
-  background: var(--bg-card);
-  box-shadow: 0 1px 2px rgba(18, 22, 48, 0.18), 0 0 0 1px var(--line-strong);
-  color: var(--text-2);
-  opacity: 0.86;
-  transition: opacity var(--m-1) var(--e-out), background-color var(--m-1) var(--e-out);
-}
-.kd-phone-app.is-kiosk #kdRmKios:hover,
-.kd-phone-app.is-kiosk #kdRmKios:focus-visible,
-.kd-phone-app.is-kiosk #kdRmKios:active {
-  opacity: 1;
-  background: var(--bg-card);
-}
-.kd-phone-app.is-kiosk .kd-phone-tabs,
-.kd-phone-app.is-kiosk .kd-phone-foot-strip,
-.kd-phone-app.is-kiosk .kd-phone-tabbar { display: none; }
-.kd-phone-app.is-kiosk .kd-phone-body { padding: 0; gap: 0; }
-.kd-phone-app.is-kiosk .kd-phone-stage {
-  padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
-}
-/* Papan layar penuh memakai seluruh stage: baris dibagi rata dan ubin boleh
-   melebar (tidak lagi dipaksa persegi), kalau tidak sisi kiri-kanan layar
-   lebar tetap kosong. */
-.kd-phone-app.is-kiosk .kd-board {
-  grid-auto-rows: 1fr;
-  align-content: stretch;
-}
-.kd-phone-app.is-kiosk .kd-tile,
-.kd-phone-app.is-kiosk .kd-empty {
-  aspect-ratio: auto;
-}
-.kd-phone-app.is-kiosk .kd-tile-ico .icon {
-  width: clamp(28px, 26cqi, 112px);
-  height: clamp(28px, 26cqi, 112px);
-  stroke-width: 1.5;
-}
-.kd-phone-app.is-kiosk .kd-tile-label {
-  /* 12 px minimum memaksa "Terimakasih" pecah di tengah kata saat ubin kios
-     potret hanya 78 px lebar. Ikutkan ke lebar ubin. */
-  font-size: clamp(9px, 13cqi, 30px);
-  line-height: 1.2;
-}
+#lapis-pasangan { position: fixed; inset: 0; z-index: 5; display: grid; place-content: center; padding: 28px; background: var(--latar); overflow-y: auto; }
+#form-kode { display: grid; gap: 16px; width: min(340px, 100vw - 56px); }
+#form-kode h1 { font-size: 24px; font-weight: 600; }
+#form-kode p { color: var(--redup); font-size: 15px; }
+#form-kode b { color: var(--tinta); }
+#kode { height: 56px; font-size: 24px; letter-spacing: .1em; text-transform: uppercase; text-align: center; user-select: text; -webkit-user-select: text; }
+#kode::placeholder { opacity: .5; }
+#form-kode .tbl { min-height: 50px; font-size: 16px; }
+#galat-kode:empty { display: none; }
+#galat-kode { color: var(--bahaya) !important; }

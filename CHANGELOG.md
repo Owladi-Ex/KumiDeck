@@ -3,6 +3,74 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan
 versi mengikuti [SemVer](https://semver.org/lang/id/).
 
+## [3.0.0] - 2026-12-26
+
+**"Rombak"**: tampilan ditulis ulang, celah keamanan ditutup, dan bug yang
+merusak papan diperbaiki. Papan, ikon, suara, sertifikat, dan ponsel yang sudah
+dipasangkan di 2.4.0 tetap terpakai. APK Remote: 3.0.0 (versionCode 300); APK
+2.4.0 tetap bisa dipakai.
+
+### Keamanan
+
+- **Situs web lain tidak bisa lagi memanggil KumiDeck.** Sebelumnya semua
+  permintaan dari komputer sendiri dipercaya, termasuk yang dikirim sebuah situs
+  lewat browser, sehingga situs bisa mengganti papan lalu menjalankan skrip.
+- **Kode pasangan tidak bocor lewat DNS rebinding.** Alamat tujuan permintaan
+  sekarang diperiksa.
+- **Setiap ponsel punya kunci sendiri.** Mencabut ponsel benar-benar memutusnya,
+  dan ganti kode benar-benar membuat kode baru.
+- **Izin skrip tidak bisa dilewati** lewat API atau dengan menaruh skrip di
+  dalam urutan. Ponsel hanya bisa menekan tombol yang ada di papan.
+- Tebakan kunci dibatasi di semua jalur, bukan hanya di layar kode.
+
+### Ditambahkan
+
+- **Panel sunting di samping papan** dengan pratinjau langsung. Tidak ada tombol
+  Simpan: setiap perubahan tersimpan sendiri dan bisa diurungkan.
+- **Urungkan dan ulangi**, salin, tempel, dan gandakan tombol.
+- **Pencarian `Ctrl+K`** untuk tombol, halaman, dan perintah.
+- **Seret tombol** antar petak, ke halaman lain, dan ke folder.
+- **Aksi kedua** saat tombol ditekan lama, di desktop maupun ponsel.
+- **Perekam pintasan**, pemilih aplikasi terpasang, dan unggah ikon sendiri.
+- **Templat halaman**: Musik, Rapat, Jendela, Menyunting, dan Pantauan.
+- **Aturan ganti halaman** menurut aplikasi yang sedang dipakai.
+- Label baru `%cpu%` dan `%ram%`.
+- Persetujuan skrip saat tombolnya ditekan dari ponsel muncul di komputer.
+- Skrip rilis dan pemasang (`scripts/`), uji tampilan (`uji/`), dan GitHub
+  Actions ikut di repositori.
+
+### Diubah
+
+- Tampilan desktop, ponsel, dan pemasang dibuat ulang, dengan tema terang dan
+  gelap serta warna aksen pilihanmu.
+- Cadangan menyimpan beberapa versi terbaru dan satu per hari, bukan sepuluh
+  simpanan terakhir yang habis dalam hitungan menit.
+- Papan yang dibuka di dua layar tidak saling menimpa.
+- Pemasang tidak lagi membuat pintasan HTTPS terpisah; HTTPS diatur di Setelan.
+- Folder baru hanya satu tingkat. Folder di dalam folder dari 2.4.0 tetap bisa
+  dibuka dan disunting.
+
+### Diperbaiki
+
+- Tombol di dalam folder menjalankan tombol yang salah karena tidak punya ID.
+- Volume "setel ke angka" membuat semua simpanan berikutnya gagal.
+- Mengecilkan ukuran papan menghapus tombol tanpa peringatan.
+- Suntingan folder hilang saat papan disegarkan di tengah menyunting.
+- `deck.json` yang rusak dibuka sebagai papan kosong. Sekarang dipulihkan dari
+  cadangan.
+- Aksi musik dengan pilihan bawaan gagal, "Tunggu" selalu 0 ms, dan skrip `.ps1`
+  tidak jalan.
+- Suara di atas 2 MB dan arsip di atas 3 MB ditolak.
+- Mikrofon "Matikan" dan "Hidupkan" hanya bekerja sebagai tombol alih.
+- Pintasan yang diklik di papan desktop dikirim ke jendela sebelumnya, bukan ke
+  KumiDeck sendiri.
+
+### Dihapus
+
+- Aplikasi .NET 2.x (`native/`) dan server Node 1.x (`server/`). Keduanya masih
+  ada di riwayat Git, tag `v2.4.0`.
+- Isi `%clipboard%` di label, supaya salinanmu tidak tampil di layar atau ponsel.
+
 ## [2.4.0] - 2026-11-23
 
 **"Inti Baru"** — KumiDeck ditulis ulang di atas inti Rust dengan antarmuka

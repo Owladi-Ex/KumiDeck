@@ -1,151 +1,47 @@
-/* KumiDeck Ã¢â‚¬â€ service worker untuk klien Android (/remote).
-   Aturan cache:
-   - Aset statis same-origin (/assets/, /js/, /icons/, favicon, manifest)
-     dilayani cache-first supaya papan terbuka cepat dan tetap tampil saat
-     jaringan Wi-Fi putus sebentar.
-   - HTML selalu diambil dari jaringan (network-first, tanpa cache) supaya
-     pembaruan aplikasi langsung terpakai.
-   - /api/ TIDAK PERNAH disentuh: termasuk aliran SSE /api/events yang harus
-     tetap mengalir langsung dari server.
-   Naikkan CACHE_VERSION setiap kali aset statis berubah. */
-const CACHE_VERSION = "kumideck-v47";
-const PRA_CACHE = [
-  "/favicon.svg",
-  "/manifest.webmanifest",
-  "/icons/icon-192.png",
-  "/icons/icon-512.png",
-  "/icons/icon-maskable-512.png",
-  "/icons/apple-touch-icon.png",
-  "/assets/rangka.css",
-  "/assets/app.css",
-  "/assets/remote.css",
-  "/assets/sprite.svg",
-  "/js/app.js",
-  "/js/remote-rangka.js",
+/* Service worker untuk Remote di ponsel.
+   - Aset (/assets/, /js/, /icons/, favicon, manifest) langsung dari cache dan
+     diperbarui di latar belakang, jadi papan terbuka cepat.
+   - HTML dan /api/ selalu dari jaringan.
+   - Desktop tidak pernah dilayani dari cache: ia satu mesin dengan servernya. */
+
+const CACHE = "kumideck-3";
+const AWAL = [
+  "/favicon.svg", "/manifest.webmanifest", "/icons/icon-192.png",
+  "/assets/dasar.css", "/assets/remote.css", "/assets/sprite.svg",
+  "/js/remote/main.js", "/js/remote/papan.js", "/js/remote/bawah.js", "/js/remote/keadaan.js",
+  "/js/inti/api.js", "/js/inti/dom.js", "/js/inti/tema.js", "/js/inti/ubin.js", "/js/inti/ikon.js", "/js/inti/label.js", "/js/inti/aksi.js",
 ];
+const ASET = /^\/(assets|js|icons)\/|^\/(favicon\.svg|manifest\.webmanifest)$/;
 
-/* Jalur yang boleh memakai cache-first. */
-const AWALAN_BOLEH = ["/assets/", "/js/", "/icons/"];
-const BERKAS_BOLEH = ["/favicon.svg", "/favicon.ico", "/manifest.webmanifest"];
-
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches
-      .open(CACHE_VERSION)
-      /* addAll gagal total bila satu berkas hilang; tambahkan satu per satu. */
-      .then((cache) =>
-        Promise.all(
-          PRA_CACHE.map((jalur) =>
-            cache.add(new Request(jalur, { cache: "reload" })).catch(() => null)
-          )
-        )
-      )
-      .then(() => self.skipWaiting())
-  );
+self.addEventListener("install", (e) => {
+  e.waitUntil(caches.open(CACHE)
+    /* Satu berkas yang gagal tidak boleh membatalkan semuanya. */
+    .then((c) => Promise.all(AWAL.map((j) => c.add(new Request(j, { cache: "reload" })).catch(() => {}))))
+    .then(() => self.skipWaiting()));
 });
 
-self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    (async () => {
-      const nama = await caches.keys();
-      await Promise.all(
-        nama.map((kunci) => (kunci === CACHE_VERSION ? null : caches.delete(kunci)))
-      );
-      await self.clients.claim();
-    })()
-  );
+self.addEventListener("activate", (e) => {
+  e.waitUntil(caches.keys()
+    .then((n) => Promise.all(n.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+    .then(() => self.clients.claim()));
 });
 
-function bolehCache(url) {
-  if (url.origin !== self.location.origin) return false;
-  const jalur = url.pathname;
-  if (jalur.startsWith("/api/")) return false;
-  if (BERKAS_BOLEH.indexOf(jalur) !== -1) return true;
-  return AWALAN_BOLEH.some((awal) => jalur.startsWith(awal));
-}
-
-function adalahHtml(request, respons) {
-  if (request.mode === "navigate") return true;
-  if (!respons) return false;
-  const tipe = respons.headers.get("content-type") || "";
-  return tipe.indexOf("text/html") !== -1;
-}
-
-self.addEventListener("fetch", (event) => {
-  const request = event.request;
-  if (request.method !== "GET") return;
-
-  let url;
-  try {
-    url = new URL(request.url);
-  } catch (err) {
-    return;
-  }
-  if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith("/api/")) return;
-
-  /* Hanya halaman Remote yang boleh dilayani dari cache. Desktop (/index.html
-     dan "/") adalah klien lokal yang selalu satu mesin dengan servernya, jadi
-     berkasnya harus datang langsung dari server: cache di sini pernah menyajikan
-     app.js lama sampai fitur baru tampak "tidak ada". */
-  const remotePath = (p) => p === "/remote" || p === "/remote.html" || p.startsWith("/remote/");
-  if (!remotePath(url.pathname)) {
-    if (request.mode === "navigate") {
-      event.respondWith(fetch(request));
-      return;
-    }
-    if (!event.clientId) return;
-    event.respondWith(
-      (async () => {
-        try {
-          const klien = await self.clients.get(event.clientId);
-          if (!klien || !remotePath(new URL(klien.url).pathname)) return fetch(request);
-        } catch (err) {
-          return fetch(request);
-        }
-        return ambilBolehCache(event, request, url);
-      })()
-    );
-    return;
-  }
-
-  /* HTML Remote: selalu jaringan, tidak pernah disimpan di cache. */
-  if (request.mode === "navigate") {
-    event.respondWith(fetch(request));
-    return;
-  }
-
-  if (!bolehCache(url)) return;
-  event.respondWith(ambilBolehCache(event, request, url));
+self.addEventListener("fetch", (e) => {
+  const url = new URL(e.request.url);
+  if (e.request.method !== "GET" || e.request.mode === "navigate" || url.origin !== location.origin || !ASET.test(url.pathname)) return;
+  e.respondWith(layani(e));
 });
 
-function ambilBolehCache(event, request, url) {
-  return (async () => {
-    const cache = await caches.open(CACHE_VERSION);
-    const tersimpan = await cache.match(request, { ignoreSearch: false });
-
-    /* Ambil salinan baru di latar belakang (stale-while-revalidate): papan
-       tetap terbuka cepat dari cache, tetapi aset yang berubah ikut terpakai
-       pada pembukaan berikutnya tanpa harus menaikkan CACHE_VERSION. */
-    const segarkan = fetch(request)
-      .then((respons) => {
-        if (respons && respons.ok && !adalahHtml(request, respons)) {
-          cache.put(request, respons.clone()).catch(() => null);
-        }
-        return respons;
-      })
-      .catch(() => null);
-
-    if (tersimpan) {
-      event.waitUntil(segarkan);
-      return tersimpan;
-    }
-
-    const respons = await segarkan;
-    return respons || Response.error();
-  })();
+async function layani(e) {
+  const klien = e.clientId && await self.clients.get(e.clientId);
+  if (!klien || !new URL(klien.url).pathname.startsWith("/remote")) return fetch(e.request);
+  const cache = await caches.open(CACHE);
+  const ada = await cache.match(e.request);
+  const baru = fetch(e.request).then((r) => {
+    if (r.ok) cache.put(e.request, r.clone());
+    return r;
+  });
+  if (!ada) return baru;
+  e.waitUntil(baru.catch(() => {}));
+  return ada;
 }
-
-
-
-

@@ -12,11 +12,11 @@ use std::sync::Mutex;
 
 use serde_json::{json, Value};
 use windows::core::{Interface, PCWSTR};
-use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
-    IPersistFile,
-};
 use windows::Win32::System::Com::STGM_READ;
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CoUninitialize, IPersistFile, CLSCTX_INPROC_SERVER,
+    COINIT_APARTMENTTHREADED,
+};
 use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
 
 const UMUR_CACHE_MS: i64 = 5 * 60 * 1000;
@@ -48,7 +48,7 @@ pub fn daftar(paksa: bool) -> (Vec<Value>, i64, Value) {
         }
     }
 
-    let (mut butir, galat) = pindai_semua();    /* Aplikasi klasik diutamakan; nama ganda dibuang. */
+    let (mut butir, galat) = pindai_semua(); /* Aplikasi klasik diutamakan; nama ganda dibuang. */
     let mut kunci = HashSet::new();
     butir.retain(|b| {
         let k = b.kunci.clone();
@@ -251,7 +251,9 @@ fn pindai_klasik() -> Result<Vec<Kandidat>, String> {
     let mut hasil = Vec::new();
     let terpasang = Pintasan::baru();
     let Ok(pintasan) = terpasang else {
-        return Err("COM IShellLink tidak tersedia sehingga pintasan Start Menu tidak dapat dibaca.".into());
+        return Err(
+            "COM IShellLink tidak tersedia sehingga pintasan Start Menu tidak dapat dibaca.".into(),
+        );
     };
 
     for akar in akar_start_menu() {
@@ -319,7 +321,7 @@ struct Pintasan {
 impl Pintasan {
     fn baru() -> Result<Self, ()> {
         /* Setiap pemindaian berjalan di thread sendiri; COM diinisialisasi
-           sekali di sini dan dilepas saat objek jatuh. */
+        sekali di sini dan dilepas saat objek jatuh. */
         let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok() };
         let hasil = unsafe {
             let kosong: Option<&windows::core::IUnknown> = None;
@@ -436,7 +438,12 @@ fn bersihkan_nama(nama: &str) -> String {
         hasil = hasil.trim().to_string();
     }
     if hasil.chars().count() > 40 {
-        hasil = hasil.chars().take(40).collect::<String>().trim().to_string();
+        hasil = hasil
+            .chars()
+            .take(40)
+            .collect::<String>()
+            .trim()
+            .to_string();
     }
     hasil
 }
@@ -487,45 +494,93 @@ fn pilih_ikon(nama: &str, target: &str) -> &'static str {
             "i-code",
         ),
         (
-            &["chrome", "edge", "brave", "firefox", "opera", "vivaldi", "browser"],
+            &[
+                "chrome", "edge", "brave", "firefox", "opera", "vivaldi", "browser",
+            ],
             "i-globe",
         ),
         (&["notepad"], "i-file"),
         (&["calculator", "calc"], "i-plus"),
         (
             &[
-                "paint", "photoshop", "gimp", "figma", "blender", "affinity", "canva",
-                "inkscape", "krita", "obs", "image", "photo", "camera",
+                "paint",
+                "photoshop",
+                "gimp",
+                "figma",
+                "blender",
+                "affinity",
+                "canva",
+                "inkscape",
+                "krita",
+                "obs",
+                "image",
+                "photo",
+                "camera",
             ],
             "i-image",
         ),
         (
-            &["vlc", "foobar", "itunes", "media player", "winamp", "music", "audio player"],
+            &[
+                "vlc",
+                "foobar",
+                "itunes",
+                "media player",
+                "winamp",
+                "music",
+                "audio player",
+            ],
             "i-play",
         ),
         (
-            &["terminal", "powershell", "cmd", "command prompt", "windows terminal"],
+            &[
+                "terminal",
+                "powershell",
+                "cmd",
+                "command prompt",
+                "windows terminal",
+            ],
             "i-code",
         ),
         (&["explorer", "file manager"], "i-folder"),
-        (&["word", "excel", "powerpoint", "libreoffice", "acrobat", "pdf"], "i-file"),
         (
             &[
-                "whatsapp", "telegram", "signal", "zoom", "teams", "slack", "meet",
-                "chatgpt", "claude",
+                "word",
+                "excel",
+                "powerpoint",
+                "libreoffice",
+                "acrobat",
+                "pdf",
+            ],
+            "i-file",
+        ),
+        (
+            &[
+                "whatsapp", "telegram", "signal", "zoom", "teams", "slack", "meet", "chatgpt",
+                "claude",
             ],
             "i-users",
         ),
         (&["thunderbird", "outlook", "mail"], "i-mail"),
         (&["onedrive", "dropbox", "google drive", "cloud"], "i-cloud"),
-        (&["todoist", "notion", "obsidian", "onenote", "evernote", "book"], "i-book"),
+        (
+            &[
+                "todoist", "notion", "obsidian", "onenote", "evernote", "book",
+            ],
+            "i-book",
+        ),
         (&["database", "sql", "mongodb", "redis"], "i-database"),
-        (&["antivirus", "defender", "security", "vpn", "shield"], "i-shield"),
+        (
+            &["antivirus", "defender", "security", "vpn", "shield"],
+            "i-shield",
+        ),
         (&["settings", "control panel"], "i-settings"),
         (&["volume", "realtek", "audio console"], "i-volume"),
         (&["chart", "statistic", "graph"], "i-chart-bar"),
         (&["notification", "alarm", "reminder"], "i-bell"),
-        (&["game", "gaming", "roblox", "bloxstrap", "xbox"], "i-gamepad"),
+        (
+            &["game", "gaming", "roblox", "bloxstrap", "xbox"],
+            "i-gamepad",
+        ),
         (&["power", "battery", "energy", "bolt"], "i-bolt"),
         (&[], "i-grid"),
     ];
@@ -537,7 +592,7 @@ fn pilih_ikon(nama: &str, target: &str) -> &'static str {
     "i-grid"
 }
 
-fn sidik8(teks: &str) -> String {
+pub fn sidik8(teks: &str) -> String {
     /* FNV-1a 32-bit: cukup untuk id stabil, tanpa ketergantungan hash tambahan. */
     let mut h: u32 = 0x811c_9dc5;
     for b in teks.as_bytes() {
@@ -564,8 +619,16 @@ fn bandingkan_nama(a: &str, b: &str) -> std::cmp::Ordering {
             while j < bv.len() && bv[j].is_ascii_digit() {
                 j += 1;
             }
-            let ta: String = av[si..i].iter().collect::<String>().trim_start_matches('0').to_string();
-            let tb: String = bv[sj..j].iter().collect::<String>().trim_start_matches('0').to_string();
+            let ta: String = av[si..i]
+                .iter()
+                .collect::<String>()
+                .trim_start_matches('0')
+                .to_string();
+            let tb: String = bv[sj..j]
+                .iter()
+                .collect::<String>()
+                .trim_start_matches('0')
+                .to_string();
             match ta.len().cmp(&tb.len()).then_with(|| ta.cmp(&tb)) {
                 Ordering::Equal => continue,
                 lain => return lain,

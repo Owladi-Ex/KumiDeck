@@ -1,0 +1,34 @@
+import { server, buka, jalan, cek, T } from "./lab.mjs";
+import fs from "fs";
+await jalan(async () => {
+  const s = await server({ port: 4996, env: { KUMIDECK_UJI_LAN: "localhost" } });
+  const berkas = s.D.replaceAll("/", "\\") + "\\uji.bat"; const bukti = s.D + "/jalan.txt";
+  fs.writeFileSync(berkas, `@echo ok> "${bukti.replaceAll("/", "\\")}"\r\n`);
+  const k = await s.deck();
+  k.settings.periksaPembaruan = false; k.settings.sound = false;
+  k.pages[0].keys[0] = { id: "skr", label: "Skrip uji", icon: "k-terminal", action: { type: "skrip", target: berkas } };
+  k.settings.home = k.pages[0].id;
+  await s.api("/api/deck", { deck: k, rev: k.rev });
+  const d = await buka(s.B + "/");
+  const kode = (await s.api("/api/pair-info")).kode;
+  const h = await buka("http://localhost:4996/remote?kode=" + kode.replace("-", ""), 390, 844, true);
+  cek("tautan QR langsung memasang ponsel", await h.js(`return document.body.classList.contains("siap")`));
+  cek("kode hilang dari alamat", (await h.js(`return location.search`)) === "");
+  cek("desktop menampilkan ponsel tersambung", /1 ponsel/.test(await d.js(`return $(".st-ponsel").textContent`)), await d.js(`return $(".st-ponsel").textContent`));
+  await h.js(`const e=$('[data-id="skr"]');const r=e.getBoundingClientRect();for(const t of ["pointerdown","pointerup"]) e.dispatchEvent(new PointerEvent(t,{bubbles:true,isPrimary:true,pointerId:1,button:0,clientX:r.x+9,clientY:r.y+9}));await T(500)`);
+  cek("desktop meminta izin dengan jalur lengkap", (await d.js(`return $("dialog code")?.textContent`)) === berkas, await d.js(`return $("dialog")?.textContent`)); await d.foto("b-izin");
+  await d.js(`$("dialog .utama").click();await T(1200)`);
+  cek("skrip jalan sesudah diizinkan", fs.existsSync(bukti));
+  await d.js(`$$(".rel button").find(b=>b.textContent==="Riwayat").click();await T(300)`); await d.foto("b-riwayat");
+  await d.js(`$$(".rel button").find(b=>b.textContent==="Ponsel").click();await T(400)`); await d.foto("b-ponsel");
+  const kodeLama = await d.js(`return $(".kode").textContent`);
+  // ganti papan di desktop terlihat di ponsel
+  const k2 = await s.deck(); k2.pages[0].keys[1] = { id: "baru", label: "Muncul di ponsel", icon: "k-star", action: { type: "kosong" } }; await s.api("/api/deck", { deck: k2, rev: k2.rev }); await T(300);
+  cek("perubahan papan langsung tampil di ponsel", /Muncul/.test(await h.js(`return $('[data-id="baru"]')?.textContent`)));
+  await d.c("Page.bringToFront");
+  await d.js(`$(".perangkat .tbl").click();await T(150);$("dialog .bahaya").click();await T(600)`);
+  await T(300); await h.c("Page.bringToFront"); await T(1500); console.log(await d.js(`return JSON.stringify([$$("dialog").map(x=>x.textContent),$(".perangkat").textContent,$$(".pesan").map(x=>x.textContent)])`), await h.js(`return JSON.stringify([document.body.className,localStorage["kumideck-token-remote"]?.length,$$(".pesan").map(x=>x.textContent)])`)); await d.foto("b-cabut");
+  cek("ponsel yang dicabut kembali ke layar kode", await h.js(`return !$("#lapis-pasangan").hidden`)); await h.foto("b-dicabut");
+  cek("kode di layar ikut diganti", (await d.js(`return $(".kode").textContent`)) !== kodeLama);
+  cek("tanpa galat JS", [...d.galat, ...h.galat].filter((x) => !/40[0-9]/.test(x)).length === 0, [...d.galat, ...h.galat]);
+});

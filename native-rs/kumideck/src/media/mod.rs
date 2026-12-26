@@ -1,5 +1,4 @@
 //! Media yang sedang diputar lewat SMTC (Windows Media Control).
-//! Padanan `native/KumiDeck/Media/MediaWatcher.cs`.
 
 use std::sync::{Arc, Mutex};
 
@@ -55,7 +54,11 @@ pub fn info() -> Value {
 fn potong(teks: String, maks: usize) -> String {
     let rapi = teks.split_whitespace().collect::<Vec<_>>().join(" ");
     if rapi.chars().count() > maks {
-        rapi.chars().take(maks).collect::<String>().trim().to_string()
+        rapi.chars()
+            .take(maks)
+            .collect::<String>()
+            .trim()
+            .to_string()
     } else {
         rapi
     }
@@ -92,7 +95,10 @@ async fn baca() -> Media {
         if let Ok(p) = props.await {
             hasil.judul = potong(p.Title().map(|s| s.to_string()).unwrap_or_default(), 90);
             hasil.artis = potong(p.Artist().map(|s| s.to_string()).unwrap_or_default(), 60);
-            hasil.album = potong(p.AlbumTitle().map(|s| s.to_string()).unwrap_or_default(), 60);
+            hasil.album = potong(
+                p.AlbumTitle().map(|s| s.to_string()).unwrap_or_default(),
+                60,
+            );
         }
     }
     if let Ok(info) = sesi.GetPlaybackInfo() {
@@ -127,6 +133,11 @@ pub fn mulai(app: Arc<App>) {
                 return;
             };
             loop {
+                /* Tidak ada layar yang mendengar: tidak perlu membaca apa pun. */
+                if app.hub.jumlah() == 0 {
+                    std::thread::sleep(std::time::Duration::from_secs(1));
+                    continue;
+                }
                 let m = rt.block_on(baca());
                 let berubah = {
                     let mut kunci = TERAKHIR.lock().unwrap();
@@ -137,9 +148,9 @@ pub fn mulai(app: Arc<App>) {
                     beda
                 };
                 if berubah {
-                    app.hub.siar("sync", &app.state());
+                    app.hub.siar("media", &m.json());
                 }
-                std::thread::sleep(std::time::Duration::from_secs(2));
+                std::thread::sleep(std::time::Duration::from_millis(1200));
             }
         });
 }

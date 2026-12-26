@@ -1368,12 +1368,14 @@ dependencies = [
 
 [[package]]
 name = "kumideck"
-version = "2.4.0"
+version = "3.0.0"
 dependencies = [
  "axum",
+ "http-body-util",
  "hyper-util",
  "include_dir",
  "native-tls",
+ "png",
  "qrcode",
  "rcgen",
  "rustls",
@@ -1384,6 +1386,7 @@ dependencies = [
  "tokio-native-tls",
  "tokio-rustls",
  "tokio-stream",
+ "tower",
  "tray-icon",
  "uuid",
  "windows",

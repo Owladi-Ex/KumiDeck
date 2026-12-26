@@ -20,7 +20,7 @@ tidak pernah muncul, dan banner di UI menampilkan "Pemasangan butuh HTTPS".
 
 Ada dua jalan keluar:
 
-1. **HTTPS + sertifikat** — jalankan `Jalankan KumiDeck HTTPS.cmd`, lalu pasang
+1. **HTTPS + sertifikat** — nyalakan HTTPS di Setelan KumiDeck, lalu pasang
    sertifikat akar KumiDeck di ponsel. PWA bisa dipasang, tetapi setiap perangkat
    perlu memasang sertifikat dan ada peringatan keamanan.
 2. **APK ini** — tidak perlu sertifikat, tidak perlu HTTPS, tetap memakai seluruh
@@ -74,7 +74,7 @@ diisi ulang.
 Lewat kabel USB dan SDK yang dipakai untuk membangun:
 
 ```powershell
-& "$Sdk\platform-tools\adb.exe" install -r "_rilis\KumiDeck-2.2.0-remote.apk"
+& "$Sdk\platform-tools\adb.exe" install -r "_rilis\KumiDeck-3.0.0-remote.apk"
 ```
 
 ## Pemakaian

@@ -12,8 +12,8 @@ use super::state::App;
 static PUBLIK: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../../public");
 
 /* Saat pengembangan, berkas dibaca dari folder `public/` supaya suntingan UI
-   langsung terlihat tanpa membangun ulang. Rilis tetap memakai berkas tertanam.
-   Build rilis bisa memakai folder yang sama lewat KUMIDECK_PUBLIK=<folder>. */
+langsung terlihat tanpa membangun ulang. Rilis tetap memakai berkas tertanam.
+Build rilis bisa memakai folder yang sama lewat KUMIDECK_PUBLIK=<folder>. */
 fn isi(jalur: &str) -> Option<Vec<u8>> {
     let dari_disk = |akar: &std::path::Path| -> Option<Vec<u8>> {
         if !jalur_aman(jalur) {
@@ -39,6 +39,12 @@ fn isi(jalur: &str) -> Option<Vec<u8>> {
     PUBLIK.get_file(jalur).map(|f| f.contents().to_vec())
 }
 
+/// Halaman KumiDeck hanya memuat berkasnya sendiri; GitHub dipakai untuk
+/// memeriksa versi baru.
+const CSP: &str = "default-src 'self'; img-src 'self' data: blob:; \
+    style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.github.com; \
+    object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+
 pub async fn fallback(State(app): State<Arc<App>>, uri: Uri) -> Response {
     let jalur = uri.path().trim_start_matches('/');
 
@@ -58,9 +64,9 @@ pub async fn fallback(State(app): State<Arc<App>>, uri: Uri) -> Response {
 
     let tipe = mime(jalur);
     /* Berkas ikut ke dalam exe dan dilayani dari komputer ini, jadi tidak ada
-       untungnya menyimpan salinan lama: setiap versi baru harus langsung
-       terpakai di WebView2 maupun ponsel yang sudah memasang PWA. HTML, kode,
-       dan gaya tidak disimpan sama sekali; gambar dan font divalidasi ulang. */
+    untungnya menyimpan salinan lama: setiap versi baru harus langsung
+    terpakai di WebView2 maupun ponsel yang sudah memasang PWA. HTML, kode,
+    dan gaya tidak disimpan sama sekali; gambar dan font divalidasi ulang. */
     let singgah = if jalur.ends_with(".html")
         || jalur.ends_with(".js")
         || jalur.ends_with(".css")
@@ -77,6 +83,8 @@ pub async fn fallback(State(app): State<Arc<App>>, uri: Uri) -> Response {
             (header::CONTENT_TYPE, tipe),
             (header::CACHE_CONTROL, singgah),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::CONTENT_SECURITY_POLICY, CSP),
+            (header::REFERRER_POLICY, "no-referrer"),
         ],
         Body::from(data),
     )
@@ -105,9 +113,14 @@ fn ikon_pengguna(app: &App, id: &str) -> Response {
     (
         StatusCode::OK,
         [
-            (header::CONTENT_TYPE, mime(id)),
-            (header::CACHE_CONTROL, "public, max-age=86400"),
+            (header::CONTENT_TYPE, mime(&jalur.to_string_lossy())),
+            (header::CACHE_CONTROL, "no-cache"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            /* SVG unggahan yang dibuka langsung tidak boleh menjalankan skrip. */
+            (
+                header::CONTENT_SECURITY_POLICY,
+                "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
+            ),
         ],
         Body::from(isi),
     )
@@ -119,9 +132,9 @@ fn jalur_aman(jalur: &str) -> bool {
     if jalur.is_empty() || jalur.contains(':') {
         return false;
     }
-    std::path::Path::new(jalur).components().all(|c| {
-        matches!(c, Component::Normal(_) | Component::CurDir)
-    })
+    std::path::Path::new(jalur)
+        .components()
+        .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
 }
 
 fn mime(jalur: &str) -> &'static str {

@@ -4,18 +4,17 @@
 use serde::Serialize;
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
-use windows::core::PWSTR;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::NetworkManagement::IpHelper::{
     GetExtendedTcpTable, GetExtendedUdpTable, MIB_TCPTABLE_OWNER_PID, MIB_UDPTABLE_OWNER_PID,
     TCP_TABLE_OWNER_PID_ALL, UDP_TABLE_OWNER_PID,
 };
-use windows::Win32::System::ProcessStatus::{
-    GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
+use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
 use windows::Win32::System::Threading::{
-    OpenProcess, QueryFullProcessImageNameW, TerminateProcess, PROCESS_NAME_WIN32,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+    OpenProcess, TerminateProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
 };
 
 #[derive(Debug, Clone, Serialize)]
@@ -47,9 +46,10 @@ const DILINDUNGI: &[&str] = &[
 pub fn daftar() -> Vec<PortRow> {
     let mut hasil = Vec::new();
     let mut memori: HashMap<u32, Option<u64>> = HashMap::new();
+    let nama = nama_semua();
 
     for baris in tcp_rows() {
-        let proses = nama_proses(baris.dwOwningPid);
+        let proses = nama.get(&baris.dwOwningPid).cloned().unwrap_or_default();
         let mem = *memori
             .entry(baris.dwOwningPid)
             .or_insert_with(|| memori_proses(baris.dwOwningPid));
@@ -59,14 +59,14 @@ pub fn daftar() -> Vec<PortRow> {
             alamat: alamat_dari(baris.dwLocalAddr),
             status: status_tcp(baris.dwState),
             pid: baris.dwOwningPid,
-            dilindungi: dilindungi(baris.dwOwningPid, &proses),
+            dilindungi: mem.is_none() || dilindungi(baris.dwOwningPid, &proses),
             proses,
             memori: mem,
         });
     }
 
     for baris in udp_rows() {
-        let proses = nama_proses(baris.dwOwningPid);
+        let proses = nama.get(&baris.dwOwningPid).cloned().unwrap_or_default();
         let mem = *memori
             .entry(baris.dwOwningPid)
             .or_insert_with(|| memori_proses(baris.dwOwningPid));
@@ -76,7 +76,7 @@ pub fn daftar() -> Vec<PortRow> {
             alamat: alamat_dari(baris.dwLocalAddr),
             status: "Dengarkan".into(),
             pid: baris.dwOwningPid,
-            dilindungi: dilindungi(baris.dwOwningPid, &proses),
+            dilindungi: mem.is_none() || dilindungi(baris.dwOwningPid, &proses),
             proses,
             memori: mem,
         });
@@ -91,13 +91,14 @@ pub fn akhiri(pid: u32) -> Result<(), String> {
     if pid == 0 {
         return Err("PID tidak valid.".into());
     }
-    let nama = nama_proses(pid);
+    let nama = nama_semua().remove(&pid).unwrap_or_default();
     if dilindungi(pid, &nama) {
         return Err("Proses ini dilindungi dan tidak boleh diakhiri.".into());
     }
     unsafe {
-        let h: HANDLE = OpenProcess(PROCESS_TERMINATE, false, pid)
-            .map_err(|_| "Proses tidak bisa dibuka. Jalankan KumiDeck sebagai administrator.".to_string())?;
+        let h: HANDLE = OpenProcess(PROCESS_TERMINATE, false, pid).map_err(|_| {
+            "Proses tidak bisa dibuka. Jalankan KumiDeck sebagai administrator.".to_string()
+        })?;
         let r = TerminateProcess(h, 1);
         let _ = CloseHandle(h);
         r.map_err(|e| format!("Proses gagal diakhiri: {e}"))
@@ -105,13 +106,11 @@ pub fn akhiri(pid: u32) -> Result<(), String> {
 }
 
 fn dilindungi(pid: u32, nama: &str) -> bool {
-    /* PID 0-4 adalah proses sistem (System, Idle, smss) yang namanya sering tak
-       terbaca; jangan bergantung pada nama saja. */
     if pid <= 4 {
         return true;
     }
     let n = nama.trim().to_lowercase();
-    n.is_empty() || n == "tidak diketahui" || DILINDUNGI.iter().any(|d| *d == n)
+    n.is_empty() || DILINDUNGI.iter().any(|d| *d == n)
 }
 
 fn tcp_rows() -> Vec<windows::Win32::NetworkManagement::IpHelper::MIB_TCPROW_OWNER_PID> {
@@ -200,34 +199,27 @@ fn status_tcp(nilai: u32) -> String {
     .to_string()
 }
 
-fn nama_proses(pid: u32) -> String {
-    if pid == 0 {
-        return "System Idle Process".into();
-    }
+/// Nama semua proses dalam sekali baca. Snapshot juga memuat proses sistem yang
+/// tidak boleh dibuka tanpa hak administrator.
+fn nama_semua() -> HashMap<u32, String> {
+    let mut peta = HashMap::new();
     unsafe {
-        let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
-            return "Tidak diketahui".into();
+        let Ok(h) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return peta;
         };
-        let mut buf = [0u16; 1024];
-        let mut ukuran = buf.len() as u32;
-        let ok = QueryFullProcessImageNameW(
-            h,
-            PROCESS_NAME_WIN32,
-            PWSTR(buf.as_mut_ptr()),
-            &mut ukuran,
-        )
-        .is_ok();
-        let _ = CloseHandle(h);
-        if !ok {
-            return "Tidak diketahui".into();
+        let mut e = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        let mut ada = Process32FirstW(h, &mut e).is_ok();
+        while ada {
+            let n = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(0);
+            peta.insert(e.th32ProcessID, String::from_utf16_lossy(&e.szExeFile[..n]));
+            ada = Process32NextW(h, &mut e).is_ok();
         }
-        let jalur = String::from_utf16_lossy(&buf[..ukuran as usize]);
-        jalur
-            .rsplit(['\\', '/'])
-            .next()
-            .unwrap_or(&jalur)
-            .to_string()
+        let _ = CloseHandle(h);
     }
+    peta
 }
 
 fn memori_proses(pid: u32) -> Option<u64> {
@@ -263,7 +255,7 @@ mod uji {
     #[test]
     fn nama_tak_terbaca_dilindungi() {
         assert!(dilindungi(500, ""));
-        assert!(dilindungi(500, "tidak diketahui"));
+        assert!(dilindungi(500, ""));
         assert!(dilindungi(500, "  "));
     }
 
