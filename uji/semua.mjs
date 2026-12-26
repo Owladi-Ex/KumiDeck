@@ -3,7 +3,7 @@
 //   node uji/desktop.mjs          satu saja, dengan rincian
 import { spawn } from "child_process";
 
-const antre = ["desktop", "layar", "remote", "berdua"].map((nama, i) => ({ nama, port: 9333 + i }));
+const antre = ["desktop", "layar", "remote", "berdua", "fokus"].map((nama, i) => ({ nama, port: 9333 + i }));
 let gagal = false;
 
 const satu = ({ nama, port }) => new Promise((selesai) => {
