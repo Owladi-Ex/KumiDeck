@@ -1,4 +1,4 @@
-﻿//! Volume sistem dan mute mikrofon lewat Core Audio (WASAPI).
+//! Volume sistem dan mute mikrofon lewat Core Audio (WASAPI).
 
 use windows::core::GUID;
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
@@ -35,7 +35,7 @@ pub fn baca() -> Option<(i64, bool)> {
     }
 }
 
-/// `naik`, `turun`, `mute`, `set` (dengan nilai 0â€“100), atau `baca`.
+/// `naik`, `turun`, `mute`, `set` (dengan nilai 0–100), atau `baca`.
 pub fn atur(mode: &str, nilai: Option<i64>) -> Result<Option<(i64, bool)>, String> {
     let v = endpoint(false)?;
     unsafe {

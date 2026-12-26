@@ -77,16 +77,16 @@ fn waktu_ke_u64(ft: FILETIME) -> u64 {
 }
 
 fn cpu_persen(lalu: &mut Option<(u64, u64, u64)>) -> f64 {
-    let (mut idle, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
+    let (mut idle, mut kernel, mut user) = (
+        FILETIME::default(),
+        FILETIME::default(),
+        FILETIME::default(),
+    );
     let ok = unsafe { GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)) };
     if ok.is_err() {
         return 0.0;
     }
-    let (i, k, u) = (
-        waktu_ke_u64(idle),
-        waktu_ke_u64(kernel),
-        waktu_ke_u64(user),
-    );
+    let (i, k, u) = (waktu_ke_u64(idle), waktu_ke_u64(kernel), waktu_ke_u64(user));
     let hasil = if let Some((pi, pk, pu)) = *lalu {
         let di = i.saturating_sub(pi);
         let dk = k.saturating_sub(pk);
@@ -168,5 +168,3 @@ fn jaringan(lalu: &mut Option<(u64, u64, Instant)>) -> (f64, f64) {
     *lalu = Some((masuk, keluar, sekarang));
     hasil
 }
-
-

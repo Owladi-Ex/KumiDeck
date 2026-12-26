@@ -1,3 +1,2 @@
-//! Pemindai aplikasi terpasang. Padanan `native/KumiDeck/Apps/AppScanner.cs`.
-
+pub mod ikon;
 pub mod scanner;

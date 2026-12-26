@@ -1,38 +1,61 @@
-//! Keadaan bersama: papan, hub peristiwa, aktivitas, perangkat, dan sampel monitor.
+//! Keadaan bersama: papan, hub peristiwa, aktivitas, dan sampel monitor.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
 
 use serde::Serialize;
 use serde_json::{json, Value};
 use tokio::sync::broadcast;
 
+use crate::actions::Hasil;
 use crate::core::paths::Paths;
+use crate::data::models::{Deck, Tombol};
 use crate::data::store::Store;
 use crate::monitor::metrics::Monitor;
 
+pub const VERSI: &str = env!("CARGO_PKG_VERSION");
+
+/// Satu peristiwa SSE. `lan` diisi kalau ponsel mendapat isi yang berbeda.
 #[derive(Clone, Debug)]
 pub struct Pesan {
-    pub nama: String,
-    pub data: String,
+    pub nama: &'static str,
+    pub data: Arc<str>,
+    pub lan: Option<Arc<str>>,
 }
 
 pub struct Hub {
     tx: broadcast::Sender<Pesan>,
 }
 
+fn teks<T: Serialize>(data: &T) -> Arc<str> {
+    serde_json::to_string(data)
+        .unwrap_or_else(|_| "null".into())
+        .into()
+}
+
 impl Hub {
     pub fn new() -> Self {
-        let (tx, _) = broadcast::channel(128);
+        let (tx, _) = broadcast::channel(256);
         Self { tx }
     }
 
-    pub fn siar<T: Serialize>(&self, nama: &str, data: &T) {
-        let teks = serde_json::to_string(data).unwrap_or_else(|_| "null".into());
+    pub fn siar<T: Serialize>(&self, nama: &'static str, data: &T) {
+        self.siar_dua(nama, data, None::<&T>);
+    }
+
+    pub fn siar_dua<T: Serialize, U: Serialize>(
+        &self,
+        nama: &'static str,
+        data: &T,
+        lan: Option<&U>,
+    ) {
+        if self.tx.receiver_count() == 0 {
+            return;
+        }
         let _ = self.tx.send(Pesan {
-            nama: nama.into(),
-            data: teks,
+            nama,
+            data: teks(data),
+            lan: lan.map(teks),
         });
     }
 
@@ -50,170 +73,188 @@ impl Hub {
 pub struct Aktivitas {
     pub id: String,
     pub time: i64,
-    #[serde(rename = "pageId")]
     pub page_id: String,
-    #[serde(rename = "keyId")]
     pub key_id: String,
     pub label: String,
+    pub icon: String,
     pub ok: bool,
     pub message: String,
-    pub platform: String,
+    /// Nama ponsel, atau kosong kalau ditekan di komputer ini.
+    pub perangkat: String,
     pub durasi: i64,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Perangkat {
-    pub id: String,
-    pub platform: String,
-    pub name: String,
-    #[serde(rename = "lastSeen")]
-    pub last_seen: i64,
-    pub dicabut: bool,
 }
 
 pub struct App {
     pub store: Arc<Store>,
     pub paths: Paths,
     pub hub: Hub,
-    pub mulai: Instant,
     pub port: u16,
-    pub lan: String,
-    /// Port HTTPS (4174). 0 berarti HTTPS tidak menyala.
+    /// 0 berarti HTTPS tidak menyala.
     pub https_port: u16,
+    /// Boleh menyentuh registry dan jendela. `false` saat diuji.
+    pub sistem: bool,
     pub monitor: Mutex<Monitor>,
     pub aktivitas: Mutex<VecDeque<Aktivitas>>,
-    pub perangkat: Mutex<HashMap<String, Perangkat>>,
-    /// Percobaan pasangan per alamat IP: (jumlah, jendela mulai ms).
-    pub pasangan: Mutex<HashMap<String, (u32, i64)>>,
-    /// Sertifikat DER untuk `/sertifikat.cer` (isi berkas yang sama).
-    pub cer: Mutex<Vec<u8>>,
-    /// Skrip jendela dari UI: perintah terakhir yang dikirim WebView2.
-    pub jendela: Mutex<Option<String>>,
+    /// Kegagalan kode/kunci per alamat IP: (jumlah, awal hitungan ms).
+    gagal: Mutex<HashMap<String, (u32, i64)>>,
+    /// Sinyal terakhir dari pemantau: jendela depan, volume, mikrofon.
+    pub sinyal: Mutex<Value>,
+    /// Alasan pintasan global tidak terpasang, kosong kalau beres.
+    pub pintasan_galat: Mutex<String>,
 }
 
+const MAKS_GAGAL: u32 = 10;
+const MAKS_AKTIVITAS: usize = 100;
+
 impl App {
-    pub fn new(store: Arc<Store>, port: u16, https_port: u16) -> Arc<Self> {
+    pub fn new(store: Arc<Store>, port: u16, https_port: u16, sistem: bool) -> Arc<Self> {
         Arc::new(Self {
             paths: store.paths.clone(),
             store,
             hub: Hub::new(),
-            mulai: Instant::now(),
             port,
-            lan: lan_ip(),
             https_port,
+            sistem,
             monitor: Mutex::new(Monitor::default()),
             aktivitas: Mutex::new(VecDeque::new()),
-            perangkat: Mutex::new(HashMap::new()),
-            pasangan: Mutex::new(HashMap::new()),
-            cer: Mutex::new(Vec::new()),
-            jendela: Mutex::new(None),
+            gagal: Mutex::new(HashMap::new()),
+            sinyal: Mutex::new(json!({ "menyala": [] })),
+            pintasan_galat: Mutex::new(String::new()),
         })
     }
 
-    pub fn versi(&self) -> &'static str {
-        "2.4.0"
-    }
-
-    pub fn sinyal(&self) -> Value {
-        let (proses, judul, ada) = crate::actions::keys::jendela_aktif();
-        let volume = crate::actions::audio::baca()
-            .map(|(p, m)| json!({ "persen": p, "mute": m }));
+    pub fn server_json(&self) -> Value {
+        let lan = lan_ip();
+        let https = self.https_port > 0;
         json!({
-            "jendela": { "ada": ada, "proses": proses, "judul": judul },
-            "volume": volume.unwrap_or(Value::Null),
-            "aktif": if ada { proses } else { String::new() },
+            "name": "KumiDeck",
+            "komputer": nama_komputer(),
+            "versi": VERSI,
+            "port": self.port,
+            "httpsPort": self.https_port,
+            "https": https,
+            "lan": lan,
+            "lanUrl": format!("http://{lan}:{}/remote", self.port),
+            "lanUrlHttps": if https {
+                format!("https://{lan}:{}/remote", self.https_port)
+            } else {
+                String::new()
+            },
+            "connected": self.hub.jumlah(),
+            "pintasanGalat": *self.pintasan_galat.lock().unwrap(),
         })
     }
 
-    pub fn live(&self) -> Value {
-        json!({
-            "now": now_ms(),
-            "media": crate::media::info(),
-        })
-    }
-
-    pub fn state(&self) -> Value {
-        let perangkat: Vec<_> = self
-            .perangkat
-            .lock()
-            .unwrap()
-            .values()
-            .cloned()
-            .collect();
-        let aktivitas: Vec<_> = self.aktivitas.lock().unwrap().iter().cloned().collect();
-        json!({
-            "deck": self.store.deck(),
-            "devices": perangkat,
-            "activity": aktivitas,
-            "live": self.live(),
-            "sinyal": self.sinyal(),
-            "server": {
-                "name": "KumiDeck",
-                "versi": self.versi(),
-                "port": self.port,
-                "httpsPort": self.https_port,
-                "https": self.https_port > 0,
-                "lan": self.lan,
-                "lanUrl": format!("http://{}:{}/remote", self.lan, self.port),
-                "lanUrlHttps": if self.https_port > 0 {
-                    format!("https://{}:{}/remote", self.lan, self.https_port)
-                } else {
-                    String::new()
-                },
-                "connected": self.hub.jumlah(),
-            }
-        })
+    /// Keadaan lengkap. Ponsel mendapat papan yang sudah diringkas.
+    pub fn state(&self, lan: bool) -> Value {
+        let deck = self.store.deck();
+        let mut v = json!({
+            "live": { "now": now_ms(), "media": crate::media::info() },
+            "sinyal": *self.sinyal.lock().unwrap(),
+            "monitor": *self.monitor.lock().unwrap(),
+            "server": self.server_json(),
+        });
+        if lan {
+            v["deck"] = json!(deck.untuk_remote());
+        } else {
+            v["deck"] = json!(*deck);
+            v["devices"] = self.store.pasangan.json();
+            v["activity"] = json!(*self.aktivitas.lock().unwrap());
+            v["pemberitahuan"] = json!(self.store.pemberitahuan());
+        }
+        v
     }
 
     pub fn siar_state(&self) {
-        self.hub.siar("sync", &self.state());
-    }
-
-    pub fn catat_aktivitas(&self, entri: Aktivitas) {
-        let mut a = self.aktivitas.lock().unwrap();
-        a.push_front(entri);
-        a.truncate(50);
-    }
-
-    /// Perangkat yang dicabut langsung dibuang dari daftar pasangan.
-    pub fn cabut_perangkat(&self, id: &str) {
-        let mut p = self.perangkat.lock().unwrap();
-        p.remove(id);
-    }
-
-    pub fn catat_perangkat(&self, id: &str, platform: &str, name: &str) {        if id.trim().is_empty() {
-            return;
+        if self.hub.jumlah() > 0 {
+            self.hub
+                .siar_dua("sync", &self.state(false), Some(&self.state(true)));
         }
-        let mut p = self.perangkat.lock().unwrap();
-        p.insert(
-            id.to_string(),
-            Perangkat {
-                id: id.to_string(),
-                platform: platform.to_string(),
-                name: name.to_string(),
-                last_seen: now_ms(),
-                dicabut: false,
-            },
+    }
+
+    pub fn siar_perangkat(&self) {
+        self.hub.siar_dua(
+            "devices",
+            &json!({ "devices": self.store.pasangan.json() }),
+            Some(&json!({})),
         );
     }
-    /// Batasi percobaan pasangan: 10 per menit per alamat IP.
-    pub fn izinkan_pasangan(&self, ip: &str) -> bool {
-        let sekarang = now_ms();
-        let mut p = self.pasangan.lock().unwrap();
-        if p.len() > 256 {
-            p.retain(|_, (_, mulai)| sekarang - *mulai < 60_000);
+
+    /// Catat hasil tekan dan kabari semua layar.
+    pub fn catat_tekan(
+        &self,
+        halaman: &str,
+        tombol: &Tombol,
+        perangkat: String,
+        hasil: &Hasil,
+        durasi: i64,
+    ) {
+        let entri = Aktivitas {
+            id: crate::data::sah::id_baru("a"),
+            time: now_ms(),
+            page_id: halaman.into(),
+            key_id: tombol.id.clone(),
+            label: tombol.label.clone(),
+            icon: tombol.icon.clone(),
+            ok: hasil.ok,
+            message: hasil.pesan.clone(),
+            perangkat,
+            durasi,
+        };
+        {
+            let mut a = self.aktivitas.lock().unwrap();
+            a.push_front(entri.clone());
+            a.truncate(MAKS_AKTIVITAS);
         }
-        let entri = p.entry(ip.to_string()).or_insert((0, sekarang));
-        if sekarang - entri.1 > 60_000 {
-            *entri = (0, sekarang);
-        }
-        if entri.0 >= 10 {
-            return false;
-        }
-        entri.0 += 1;
-        true
+        self.hub.siar_dua(
+            "press",
+            &entri,
+            Some(&json!({ "pageId": entri.page_id, "keyId": entri.key_id, "ok": entri.ok })),
+        );
     }
+
+    /* ------------------------------------------------- pembatas percobaan --- */
+
+    pub fn terlalu_sering(&self, ip: &str) -> bool {
+        let mut g = self.gagal.lock().unwrap();
+        let kini = now_ms();
+        g.retain(|_, (_, awal)| kini - *awal < 60_000);
+        g.get(ip).is_some_and(|(n, _)| *n >= MAKS_GAGAL)
+    }
+
+    pub fn catat_gagal(&self, ip: &str) {
+        let mut g = self.gagal.lock().unwrap();
+        g.entry(ip.into()).or_insert((0, now_ms())).0 += 1;
+    }
+
+    pub fn lupakan_gagal(&self, ip: &str) {
+        self.gagal.lock().unwrap().remove(ip);
+    }
+}
+
+/// Id tombol yang penandanya cocok dengan jendela depan.
+pub fn tombol_menyala(deck: &Deck, j: Option<&crate::actions::depan::Jendela>) -> Vec<String> {
+    fn kumpul(
+        keys: &[Option<Tombol>],
+        j: &crate::actions::depan::Jendela,
+        keluar: &mut Vec<String>,
+    ) {
+        for k in keys.iter().flatten() {
+            if let Some(p) = &k.tandai_aktif {
+                if crate::actions::depan::cocok(j, &p.proses, &p.jendela) {
+                    keluar.push(k.id.clone());
+                }
+            }
+            kumpul(&k.keys, j, keluar);
+        }
+    }
+    let mut keluar = Vec::new();
+    if let Some(j) = j {
+        for h in &deck.pages {
+            kumpul(&h.keys, j, &mut keluar);
+        }
+    }
+    keluar
 }
 
 pub fn now_ms() -> i64 {
@@ -224,16 +265,20 @@ pub fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
+pub fn nama_komputer() -> String {
+    std::env::var("COMPUTERNAME").unwrap_or_default()
+}
+
+/// Alamat LAN dibaca ulang setiap kali dibutuhkan: laptop sering pindah Wi-Fi.
+/// Tidak ada paket yang benar-benar dikirim, hanya menanyakan rute.
 pub fn lan_ip() -> String {
-    if let Ok(s) = std::net::UdpSocket::bind("0.0.0.0:0") {
-        if s.connect("8.8.8.8:80").is_ok() {
-            if let Ok(alamat) = s.local_addr() {
-                let ip = alamat.ip().to_string();
-                if ip != "0.0.0.0" {
-                    return ip;
-                }
-            }
-        }
-    }
-    "127.0.0.1".into()
+    std::net::UdpSocket::bind("0.0.0.0:0")
+        .and_then(|s| {
+            s.connect("8.8.8.8:80")?;
+            s.local_addr()
+        })
+        .map(|a| a.ip().to_string())
+        .ok()
+        .filter(|ip| ip != "0.0.0.0")
+        .unwrap_or_else(|| "127.0.0.1".into())
 }

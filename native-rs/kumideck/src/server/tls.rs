@@ -23,12 +23,6 @@ pub enum Materi {
     Baru(Arc<rustls::ServerConfig>),
 }
 
-pub struct Siap {
-    pub materi: Materi,
-    /// Sertifikat DER untuk `/sertifikat.cer`.
-    pub cer: Vec<u8>,
-}
-
 fn baca(path: &Path) -> Option<Vec<u8>> {
     std::fs::read(path).ok().filter(|b| !b.is_empty())
 }
@@ -47,7 +41,7 @@ fn konfigurasi_rustls(der: Vec<u8>, kunci: Vec<u8>) -> Option<Arc<rustls::Server
 
 /// Siapkan materi TLS. `None` berarti HTTPS tidak bisa dinyalakan; server HTTP
 /// tetap jalan seperti biasa.
-pub fn siapkan(paths: &Paths) -> Option<Siap> {
+pub fn siapkan(paths: &Paths) -> Option<Materi> {
     let dir = paths.tls();
     let _ = std::fs::create_dir_all(&dir);
     let berkas_cer = dir.join("kumideck.cer");
@@ -56,22 +50,16 @@ pub fn siapkan(paths: &Paths) -> Option<Siap> {
     if let Some(isi) = baca(&pfx) {
         if let Ok(identitas) = native_tls::Identity::from_pkcs12(&isi, "kumideck") {
             crate::core::log::info("tls: memakai kumideck.pfx dari 2.3.0");
-            return Some(Siap {
-                materi: Materi::Pfx(identitas),
-                cer: baca(&berkas_cer).unwrap_or_default(),
-            });
+            return Some(Materi::Pfx(identitas));
         }
         crate::core::log::warn("tls: kumideck.pfx ada tapi tidak bisa dibaca; membuat baru");
     }
 
     let berkas_kunci = dir.join("kumideck-key.der");
     if let (Some(der), Some(kunci)) = (baca(&berkas_cer), baca(&berkas_kunci)) {
-        if let Some(cfg) = konfigurasi_rustls(der.clone(), kunci) {
+        if let Some(cfg) = konfigurasi_rustls(der, kunci) {
             crate::core::log::info("tls: memakai sertifikat lokal yang sudah ada");
-            return Some(Siap {
-                materi: Materi::Baru(cfg),
-                cer: der,
-            });
+            return Some(Materi::Baru(cfg));
         }
         crate::core::log::warn("tls: sertifikat lokal rusak; membuat sertifikat baru");
     }
@@ -92,16 +80,16 @@ pub fn siapkan(paths: &Paths) -> Option<Siap> {
     let der = buatan.cert.der().to_vec();
     let kunci = buatan.key_pair.serialize_der();
 
-    let _ = std::fs::write(&berkas_cer, &der);
-    let _ = std::fs::write(&berkas_kunci, &kunci);
+    for (berkas, isi) in [(&berkas_cer, &der), (&berkas_kunci, &kunci)] {
+        if let Err(e) = crate::data::store::tulis_aman(berkas, isi) {
+            crate::core::log::warn(&format!("tls: sertifikat gagal disimpan: {e}"));
+        }
+    }
 
-    match konfigurasi_rustls(der.clone(), kunci) {
+    match konfigurasi_rustls(der, kunci) {
         Some(cfg) => {
             crate::core::log::info("tls: sertifikat lokal baru dibuat");
-            Some(Siap {
-                materi: Materi::Baru(cfg),
-                cer: der,
-            })
+            Some(Materi::Baru(cfg))
         }
         None => {
             crate::core::log::error("tls: konfigurasi rustls gagal disusun");

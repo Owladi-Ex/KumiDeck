@@ -61,7 +61,11 @@ impl Gpu {
             );
             // 0x800007D2 = PDH_MORE_DATA
             if rc != 0x800007D2 {
-                return if rc == 0 && jumlah == 0 { Some(0.0) } else { None };
+                return if rc == 0 && jumlah == 0 {
+                    Some(0.0)
+                } else {
+                    None
+                };
             }
             let mut buf = vec![0u8; ukuran as usize + 32];
             let rc = PdhGetFormattedCounterArrayW(

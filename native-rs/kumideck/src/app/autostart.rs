@@ -36,9 +36,8 @@ pub fn aktif() -> bool {
     }
     let mut tipe = REG_SZ;
     let mut ukuran: u32 = 0;
-    let tanya = unsafe {
-        RegQueryValueExW(kunci, NAMA, None, Some(&mut tipe), None, Some(&mut ukuran))
-    };
+    let tanya =
+        unsafe { RegQueryValueExW(kunci, NAMA, None, Some(&mut tipe), None, Some(&mut ukuran)) };
     if tanya != ERROR_SUCCESS || ukuran < 4 {
         unsafe {
             let _ = RegCloseKey(kunci);
@@ -64,7 +63,9 @@ pub fn aktif() -> bool {
     }
     let teks = String::from_utf16_lossy(
         &buf[..ukuran as usize]
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|p| u16::from_le_bytes([p[0], p[1]]))
             .collect::<Vec<u16>>(),
     );
@@ -108,9 +109,7 @@ pub fn terapkan(nyala: bool) -> Result<bool, String> {
         let isi = format!("\"{}\"", exe.display());
         let mut bytes: Vec<u8> = isi.encode_utf16().flat_map(u16::to_le_bytes).collect();
         bytes.extend_from_slice(&[0, 0]);
-        let tulis = unsafe {
-            RegSetValueExW(kunci, NAMA, Some(0), REG_SZ, Some(&bytes))
-        };
+        let tulis = unsafe { RegSetValueExW(kunci, NAMA, Some(0), REG_SZ, Some(&bytes)) };
         if tulis == ERROR_SUCCESS {
             Ok(true)
         } else {

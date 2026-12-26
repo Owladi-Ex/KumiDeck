@@ -1,220 +1,337 @@
-//! Penggerak aksi 2.3.0. Setiap cabang melakukan pekerjaan sungguhan atau
-//! menjawab terus terang bahwa bagian itu belum dipindahkan.
+//! Penggerak aksi. Setiap cabang mengerjakan sesuatu atau menjelaskan kenapa
+//! tidak bisa.
 
 pub mod audio;
+pub mod depan;
+pub mod http;
 pub mod keys;
+pub mod kondisi;
 pub mod proses;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use crate::data::models::{Aksi, Langkah};
+use crate::data::models::{Aksi, Langkah, SuaraItem};
 
-/// Urutan yang berjalan sekarang bisa dihentikan dari Remote atau desktop.
-static ADA_URUTAN: AtomicBool = AtomicBool::new(false);
-static BATAL: AtomicBool = AtomicBool::new(false);
+/// Aksi boleh bersarang sedalam ini; lebih dari itu hampir pasti salah susun.
+const MAKS_DALAM: usize = 6;
+
+/// Naik setiap kali pengguna menekan Hentikan. Urutan yang mulai sebelum
+/// kenaikan itu berhenti; yang mulai sesudahnya tidak terpengaruh.
+static GENERASI: AtomicU64 = AtomicU64::new(0);
+static URUTAN_JALAN: AtomicUsize = AtomicUsize::new(0);
+
+pub fn urutan_berjalan() -> usize {
+    URUTAN_JALAN.load(Ordering::SeqCst)
+}
 
 /// `true` kalau ada urutan yang benar-benar sedang berjalan.
 pub fn hentikan_urutan() -> bool {
-    BATAL.store(true, Ordering::SeqCst);
-    ADA_URUTAN.swap(false, Ordering::SeqCst)
-}
-
-fn dibatalkan() -> bool {
-    BATAL.load(Ordering::SeqCst)
+    GENERASI.fetch_add(1, Ordering::SeqCst);
+    urutan_berjalan() > 0
 }
 
 pub struct Konteks {
     pub halaman: Vec<String>,
-    pub port: u16,
+    pub port: Vec<u16>,
     pub paths: crate::core::paths::Paths,
-    pub suara: Vec<crate::data::models::SuaraItem>,
+    pub suara: Vec<SuaraItem>,
+    generasi: u64,
 }
 
-pub fn jalankan(aksi: &Aksi, ctx: &Konteks) -> (bool, String, Value) {
+impl Konteks {
+    pub fn baru(app: &crate::server::state::App) -> Self {
+        let deck = app.store.deck();
+        Self {
+            halaman: deck.pages.iter().map(|h| h.id.clone()).collect(),
+            port: vec![app.port, app.https_port],
+            paths: app.paths.clone(),
+            suara: deck.soundboard.clone(),
+            generasi: GENERASI.load(Ordering::SeqCst),
+        }
+    }
+
+    fn dibatalkan(&self) -> bool {
+        GENERASI.load(Ordering::SeqCst) != self.generasi
+    }
+
+    /// Tidur yang bisa dihentikan. `false` berarti dibatalkan.
+    fn tunggu(&self, ms: i64) -> bool {
+        let mut sisa = ms.max(0) as u64;
+        while sisa > 0 && !self.dibatalkan() {
+            let potong = sisa.min(40);
+            std::thread::sleep(Duration::from_millis(potong));
+            sisa -= potong;
+        }
+        !self.dibatalkan()
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct Hasil {
+    pub ok: bool,
+    pub pesan: String,
+    /// Id halaman tujuan, kalau aksinya berpindah halaman.
+    pub navigate: Option<String>,
+    /// `{persen, mute}` sesudah volume diubah.
+    pub volume: Option<Value>,
+}
+
+impl Hasil {
+    fn ok(pesan: impl Into<String>) -> Self {
+        Self {
+            ok: true,
+            pesan: pesan.into(),
+            ..Self::default()
+        }
+    }
+
+    fn gagal(pesan: impl Into<String>) -> Self {
+        Self {
+            pesan: pesan.into(),
+            ..Self::default()
+        }
+    }
+
+    fn dari(r: Result<(), String>, pesan: &str) -> Self {
+        match r {
+            Ok(()) => Self::ok(pesan),
+            Err(e) => Self::gagal(e),
+        }
+    }
+}
+
+/// Jalankan aksi di thread pemblokir. Pemanggil sudah memastikan semua skrip
+/// di dalamnya diizinkan; pemeriksaan di sini adalah lapis kedua.
+pub fn jalankan(aksi: &Aksi, ctx: &Konteks) -> Hasil {
+    kerjakan(aksi, ctx, 0)
+}
+
+fn kerjakan(aksi: &Aksi, ctx: &Konteks, dalam: usize) -> Hasil {
+    if dalam > MAKS_DALAM {
+        return Hasil::gagal("Aksi bersarang terlalu dalam.");
+    }
+    let isi = |v: &Option<String>| v.clone().unwrap_or_default();
     match aksi.tipe.as_str() {
-        "kosong" => (true, "Tombol kosong.".into(), Value::Null),
-        "hotkey" => hasil(keys::hotkey(aksi.combo.as_deref().unwrap_or(""))),
-        "teks" => hasil(keys::ketik(aksi.text.as_deref().unwrap_or(""))),
-        "buka" => hasil(proses::buka(aksi.target.as_deref().unwrap_or(""))),
-        "skrip" => hasil(proses::jalankan_skrip(
-            aksi.target.as_deref().unwrap_or(""),
-            aksi.args.as_deref(),
-        )),
-        "media" => hasil(keys::tombol_media(aksi.cmd.as_deref().unwrap_or(""))),
-        "jendela" => hasil(proses::jendela(aksi.cmd.as_deref().unwrap_or(""))),
-        "daya" => hasil(proses::daya(aksi.cmd.as_deref().unwrap_or(""))),
-        "volume" => match audio::atur(aksi.mode.as_deref().unwrap_or("baca"), aksi.nilai) {
-            Ok(v) => (
-                true,
-                "Volume diubah.".into(),
-                v.map(|(p, m)| json!({ "persen": p, "mute": m }))
-                    .unwrap_or(Value::Null),
-            ),
-            Err(e) => (false, e, Value::Null),
+        "kosong" | "" => Hasil::ok("Tombol ini belum punya aksi."),
+        "hotkey" => {
+            depan::fokuskan();
+            Hasil::dari(
+                keys::hotkey(&isi(&aksi.combo)),
+                &format!("{} ditekan.", isi(&aksi.combo)),
+            )
+        }
+        "teks" => {
+            depan::fokuskan();
+            Hasil::dari(keys::ketik(&isi(&aksi.text)), "Teks diketik.")
+        }
+        "buka" => Hasil::dari(
+            proses::buka(&isi(&aksi.target), aksi.args.as_deref()),
+            "Dibuka.",
+        ),
+        "skrip" => {
+            if !aksi.izin {
+                return Hasil::gagal("Skrip ini belum diizinkan di komputer.");
+            }
+            Hasil::dari(
+                proses::jalankan_skrip(&isi(&aksi.target), aksi.args.as_deref()),
+                "Skrip dijalankan.",
+            )
+        }
+        "media" => Hasil::dari(
+            keys::tombol_media(aksi.cmd.as_deref().unwrap_or("playpause")),
+            "Perintah media dikirim.",
+        ),
+        "jendela" => Hasil::dari(
+            proses::jendela(aksi.cmd.as_deref().unwrap_or("minimize")),
+            "Jendela diatur.",
+        ),
+        "daya" => {
+            let cmd = aksi.cmd.as_deref().unwrap_or("kunci");
+            let pesan = match cmd {
+                "restart" => "Komputer dimulai ulang dalam 5 detik.",
+                "matikan" => "Komputer dimatikan dalam 5 detik.",
+                "batal" => "Dibatalkan.",
+                _ => "Perintah daya dikirim.",
+            };
+            Hasil::dari(proses::daya(cmd), pesan)
+        }
+        "volume" => match audio::atur(aksi.mode.as_deref().unwrap_or("naik"), aksi.nilai) {
+            Ok(Some((persen, mute))) => Hasil {
+                volume: Some(json!({ "persen": persen, "mute": mute })),
+                ..Hasil::ok(if mute {
+                    "Suara dibisukan.".into()
+                } else {
+                    format!("Volume {persen}%.")
+                })
+            },
+            Ok(None) => Hasil::ok("Volume diubah."),
+            Err(e) => Hasil::gagal(e),
         },
         "mic" => match audio::mikrofon(aksi.mode.as_deref().unwrap_or("togel")) {
-            Ok(nyala) => (
-                true,
-                if nyala {
-                    "Mikrofon disenyapkan.".into()
-                } else {
-                    "Mikrofon dinyalakan.".into()
-                },
-                Value::Null,
-            ),
-            Err(e) => (false, e, Value::Null),
+            Ok(senyap) => Hasil::ok(if senyap {
+                "Mikrofon disenyapkan."
+            } else {
+                "Mikrofon dinyalakan."
+            }),
+            Err(e) => Hasil::gagal(e),
         },
         "halaman" => {
-            let id = aksi.page_id.clone().unwrap_or_default();
-            if id.is_empty() || !ctx.halaman.iter().any(|h| *h == id) {
-                (false, "Halaman tujuan tidak ditemukan.".into(), Value::Null)
+            let id = isi(&aksi.page_id);
+            if ctx.halaman.contains(&id) {
+                Hasil {
+                    navigate: Some(id),
+                    ..Hasil::ok("Pindah halaman.")
+                }
             } else {
-                (true, "Pindah halaman.".into(), json!(id))
+                Hasil::gagal("Halaman tujuan sudah tidak ada.")
             }
         }
-        "urutan" => jalankan_urutan(aksi.steps.as_deref().unwrap_or(&[]), ctx),
+        "urutan" => urutan(aksi.steps.as_deref().unwrap_or(&[]), ctx, dalam),
         "kondisional" => {
-            let (proses_aktif, judul, ada) = keys::jendela_aktif();
-            if !ada {
-                return (false, "Tidak ada jendela aktif.".into(), Value::Null);
-            }
             let syarat = aksi.syarat.clone().unwrap_or_default();
-            let cocok_proses = syarat.proses.trim().is_empty()
-                || proses_aktif
-                    .to_lowercase()
-                    .contains(&syarat.proses.to_lowercase());
-            let cocok_judul = syarat.jendela.trim().is_empty()
-                || judul.to_lowercase().contains(&syarat.jendela.to_lowercase());
-            let cabang = if cocok_proses && cocok_judul {
+            let cocok =
+                depan::info().is_some_and(|j| depan::cocok(&j, &syarat.proses, &syarat.jendela));
+            let cabang = if cocok {
                 aksi.aktif.as_deref()
             } else {
                 aksi.tidak_aktif.as_deref()
             };
             match cabang {
-                Some(a) => {
-                    let (ok, pesan, nav) = jalankan(a, ctx);
-                    (ok, format!("Bersyarat: {pesan}"), nav)
-                }
-                None => (true, "Tidak ada aksi yang cocok.".into(), Value::Null),
+                Some(a) => kerjakan(a, ctx, dalam + 1),
+                None => Hasil::ok("Tidak ada aksi untuk keadaan ini."),
             }
         }
         "tunggu" => {
-            let ms = aksi.nilai.unwrap_or(0).clamp(0, 60_000);
-            std::thread::sleep(std::time::Duration::from_millis(ms as u64));
-            (true, format!("Menunggu {ms} ms."), Value::Null)
-        }
-        "http" => http(aksi),
-        "suara" => {
-            let id = aksi.sound_id.clone().unwrap_or_default();
-            let Some(item) = ctx.suara.iter().find(|s| s.id == id) else {
-                return (false, "Suara tidak ditemukan di soundboard.".into(), Value::Null);
-            };
-            let sumber = item.sumber.clone();
-            let volume = item.volume;
-            let paths = ctx.paths.clone();
-            /* Pemutaran butuh unduhan tautan, yang berjalan di runtime Tokio. */
-            let hasil = tokio::runtime::Handle::try_current()
-                .map(|h| h.block_on(crate::soundboard::mainkan(paths, &sumber, volume)))
-                .unwrap_or_else(|_| json!({ "ok": false, "message": "Runtime tidak tersedia." }));
-            let ok = hasil.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
-            let pesan = if ok {
-                format!("Memutar suara: {}", item.name)
+            let ms = aksi.nilai.unwrap_or(500).clamp(0, 60_000);
+            if ctx.tunggu(ms) {
+                Hasil::ok(format!("Menunggu {ms} ms."))
             } else {
-                hasil
-                    .get("message")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("Suara tidak dapat diputar.")
-                    .to_string()
-            };
-            (ok, pesan, Value::Null)
-        }
-        lain => (
-            false,
-            format!("Aksi \"{lain}\" tidak dikenal."),
-            Value::Null,
-        ),
-    }
-}
-
-fn hasil(r: Result<(), String>) -> (bool, String, Value) {
-    match r {
-        Ok(()) => (true, "Aksi dijalankan.".into(), Value::Null),
-        Err(e) => (false, e, Value::Null),
-    }
-}
-
-fn jalankan_urutan(langkah: &[Langkah], ctx: &Konteks) -> (bool, String, Value) {
-    if langkah.is_empty() {
-        return (false, "Urutan belum punya langkah.".into(), Value::Null);
-    }
-    BATAL.store(false, Ordering::SeqCst);
-    ADA_URUTAN.store(true, Ordering::SeqCst);
-    let (mut terakhir_ok, mut pesan, mut nav) = (true, String::new(), Value::Null);
-    for (i, l) in langkah.iter().enumerate() {
-        /* Jeda panjang dipotong per 50 ms supaya tombol Hentikan cepat reaksi. */
-        let mut sisa = l.delay.clamp(0, 30_000) as u64;
-        while sisa > 0 {
-            if dibatalkan() {
-                ADA_URUTAN.store(false, Ordering::SeqCst);
-                return (false, "Urutan dihentikan.".into(), nav);
+                Hasil::gagal("Dihentikan.")
             }
-            let potong = sisa.min(50);
-            std::thread::sleep(std::time::Duration::from_millis(potong));
-            sisa -= potong;
         }
-        if dibatalkan() {
-            ADA_URUTAN.store(false, Ordering::SeqCst);
-            return (false, "Urutan dihentikan.".into(), nav);
-        }
-        let (ok, p, n) = jalankan(&l.action, ctx);
-        if !n.is_null() {
-            nav = n;
-        }
-        terakhir_ok = ok;
-        pesan = format!("Langkah {}/{}: {p}", i + 1, langkah.len());
-        if !ok {
-            ADA_URUTAN.store(false, Ordering::SeqCst);
-            return (false, pesan, nav);
-        }
+        "http" => match http::kirim(aksi, &ctx.port) {
+            Ok(p) => Hasil::ok(p),
+            Err(e) => Hasil::gagal(e),
+        },
+        "suara" => suara(&isi(&aksi.sound_id), ctx),
+        lain => Hasil::gagal(format!("Aksi \"{lain}\" tidak dikenal versi ini.")),
     }
-    ADA_URUTAN.store(false, Ordering::SeqCst);
-    (terakhir_ok, pesan, nav)
 }
 
-fn http(aksi: &Aksi) -> (bool, String, Value) {
-    let url = aksi.url.as_deref().unwrap_or("").trim();
-    if url.is_empty() {
-        return (false, "URL kosong.".into(), Value::Null);
+fn suara(id: &str, ctx: &Konteks) -> Hasil {
+    let Some(item) = ctx.suara.iter().find(|s| s.id == id) else {
+        return Hasil::gagal("Suara ini sudah tidak ada di soundboard.");
+    };
+    let Ok(h) = tokio::runtime::Handle::try_current() else {
+        return Hasil::gagal("Pemutar suara belum siap.");
+    };
+    /* Pemutaran bisa perlu mengunduh tautan, yang berjalan di runtime Tokio. */
+    match h.block_on(crate::soundboard::mainkan(
+        ctx.paths.clone(),
+        &item.sumber,
+        item.volume,
+    )) {
+        Ok(()) => Hasil::ok(format!("Memutar {}.", item.name)),
+        Err(e) => Hasil::gagal(e),
     }
-    let metode = aksi.method.as_deref().unwrap_or("GET").to_uppercase();
-    let mut cmd = std::process::Command::new("curl.exe");
-    cmd.args(["-s", "-S", "--max-time", "20", "-o", "NUL", "-w", "%{http_code}"]);
-    cmd.args(["-X", &metode]);
-    if let Some(headers) = &aksi.headers {
-        for h in headers {
-            cmd.arg("-H").arg(format!("{}: {}", h.name, h.value));
+}
+
+struct Penanda;
+impl Penanda {
+    fn baru() -> Self {
+        URUTAN_JALAN.fetch_add(1, Ordering::SeqCst);
+        Self
+    }
+}
+impl Drop for Penanda {
+    fn drop(&mut self) {
+        URUTAN_JALAN.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+fn urutan(langkah: &[Langkah], ctx: &Konteks, dalam: usize) -> Hasil {
+    if langkah.is_empty() {
+        return Hasil::gagal("Urutan ini belum punya langkah.");
+    }
+    let _jalan = Penanda::baru();
+    let mut akhir = Hasil::ok(format!("{} langkah selesai.", langkah.len()));
+    for (i, l) in langkah.iter().enumerate() {
+        if !ctx.tunggu(l.delay.clamp(0, 60_000)) {
+            return Hasil::gagal(format!("Dihentikan sebelum langkah {}.", i + 1));
+        }
+        let h = kerjakan(&l.action, ctx, dalam + 1);
+        if !h.ok {
+            return Hasil::gagal(format!("Berhenti di langkah {}: {}", i + 1, h.pesan));
+        }
+        akhir.navigate = h.navigate.or(akhir.navigate);
+        akhir.volume = h.volume.or(akhir.volume);
+    }
+    akhir
+}
+
+#[cfg(test)]
+mod uji {
+    use super::*;
+
+    fn ctx() -> Konteks {
+        Konteks {
+            halaman: vec!["a".into()],
+            port: vec![4173],
+            paths: crate::core::paths::Paths::di(
+                std::env::temp_dir().join(format!("kd-aksi-{}", uuid::Uuid::new_v4())),
+            ),
+            suara: Vec::new(),
+            generasi: GENERASI.load(Ordering::SeqCst),
         }
     }
-    if let Some(body) = &aksi.body {
-        if metode != "GET" && metode != "HEAD" {
-            cmd.arg("--data-raw").arg(body);
-        }
+
+    fn aksi(v: Value) -> Aksi {
+        crate::data::models::baca_aksi(v).unwrap()
     }
-    cmd.arg(url);
-    crate::core::tanpa_jendela(&mut cmd);
-    match cmd.output() {
-        Ok(out) => {
-            let kode = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            let ok = kode.starts_with('2') || kode.starts_with('3');
-            let pesan = if kode.is_empty() {
-                format!("HTTP gagal: {}", String::from_utf8_lossy(&out.stderr).trim())
-            } else {
-                format!("HTTP {kode}")
-            };
-            (ok, pesan, Value::Null)
+
+    #[test]
+    fn skrip_tanpa_izin_di_dalam_urutan_ditolak() {
+        let a = aksi(
+            json!({"type":"urutan","steps":[{"delay":0,"action":{"type":"skrip","target":"C:\\x.bat"}}]}),
+        );
+        assert_eq!(a.skrip_belum_diizinkan().len(), 1);
+        let h = jalankan(&a, &ctx());
+        assert!(!h.ok && h.pesan.contains("belum diizinkan"), "{h:?}");
+    }
+
+    #[test]
+    fn bersarang_terlalu_dalam_ditolak() {
+        let mut v = json!({"type":"kosong"});
+        for _ in 0..10 {
+            v = json!({"type":"urutan","steps":[{"action":v}]});
         }
-        Err(e) => (false, format!("HTTP gagal: {e}"), Value::Null),
+        assert!(!jalankan(&aksi(v), &ctx()).ok);
+    }
+
+    #[test]
+    fn pindah_halaman() {
+        let c = ctx();
+        let h = jalankan(&aksi(json!({"type":"halaman","pageId":"a"})), &c);
+        assert_eq!(h.navigate.as_deref(), Some("a"));
+        assert!(!jalankan(&aksi(json!({"type":"halaman","pageId":"z"})), &c).ok);
+    }
+
+    #[test]
+    fn urutan_bisa_dihentikan() {
+        let c = ctx();
+        let a = aksi(json!({"type":"urutan","steps":[
+            {"delay":0,"action":{"type":"tunggu","nilai":"20000"}},
+            {"delay":0,"action":{"type":"kosong"}}]}));
+        let mulai = std::time::Instant::now();
+        let t = std::thread::spawn(move || jalankan(&a, &c));
+        while urutan_berjalan() == 0 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(hentikan_urutan());
+        assert!(!t.join().unwrap().ok);
+        assert!(mulai.elapsed() < Duration::from_secs(3));
     }
 }

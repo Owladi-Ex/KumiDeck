@@ -7,12 +7,18 @@ use std::sync::OnceLock;
 
 static BERKAS: OnceLock<PathBuf> = OnceLock::new();
 
+/// Log lama dipindah ke `.lama` begitu lewat 1 MB supaya tidak tumbuh terus.
+const MAKS_LOG: u64 = 1024 * 1024;
+
 pub fn init(berkas: PathBuf) {
+    if std::fs::metadata(&berkas).is_ok_and(|m| m.len() > MAKS_LOG) {
+        let _ = std::fs::rename(&berkas, berkas.with_extension("log.lama"));
+    }
     let _ = BERKAS.set(berkas);
 }
 
 fn tulis(tanda: &str, pesan: &str) {
-    let baris = format!("{tanda} {pesan}");
+    let baris = format!("{} {tanda} {pesan}", super::waktu::tampil());
     // Exe rilis tidak punya konsol, jadi stderr bisa tidak ada. Tulis tanpa
     // peduli hasilnya supaya log tidak pernah membuat proses berhenti.
     let _ = writeln!(std::io::stderr(), "{baris}");

@@ -1,5 +1,5 @@
 //! Soundboard: pemutaran lewat MCI Windows, cache tautan http(s), dan unggah
-//! berkas suara. Padanan `native/KumiDeck/Audio/SoundBoard.cs`.
+//! berkas suara.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -14,7 +14,8 @@ use crate::core::paths::Paths;
 use crate::data::models::SuaraItem;
 
 const ALIAS: &str = "kdsb";
-const MAKS_SUARA: usize = 40;
+pub const MAKS_SUARA: usize = 40;
+pub const EKSTENSI: &[&str] = &["mp3", "wav", "m4a", "ogg", "flac", "aac"];
 
 struct Pemain {
     sumber: String,
@@ -22,8 +23,10 @@ struct Pemain {
 }
 
 static PEMAIN: Mutex<Option<Pemain>> = Mutex::new(None);
-/// Catatan unduhan tautan: url -> (status, persen, pesan).
-static UNDUHAN: Mutex<Option<HashMap<String, (String, i64, String)>>> = Mutex::new(None);
+/// (status, persen, pesan)
+type Unduhan = (String, i64, String);
+/// Catatan unduhan tautan, dicari dengan alamatnya.
+static UNDUHAN: Mutex<Option<HashMap<String, Unduhan>>> = Mutex::new(None);
 /// Semua perintah MCI dijalankan di satu thread: sebagian driver MCI hanya
 /// menjawab status pada thread yang membuka perangkatnya.
 static KANAL: OnceLock<Sender<Pesan>> = OnceLock::new();
@@ -164,11 +167,7 @@ fn tautan(sumber: &str) -> bool {
 
 fn ekstensi(sumber: &str) -> &'static str {
     let bersih = sumber.split(['?', '#']).next().unwrap_or(sumber);
-    let ext = bersih
-        .rsplit('.')
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase();
+    let ext = bersih.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
     match ext.as_str() {
         "mp3" => "mp3",
         "wav" => "wav",
@@ -181,7 +180,7 @@ fn ekstensi(sumber: &str) -> &'static str {
 }
 
 fn sidik(teks: &str) -> String {
-    // FNV-1a 64-bit, cukup untuk nama berkas cache.
+    /* FNV-1a 64-bit, cukup untuk nama berkas cache. */
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in teks.as_bytes() {
         h ^= *b as u64;
@@ -229,22 +228,23 @@ fn unduh(url: &str, tujuan: &Path) -> Result<(), String> {
     if let Some(induk) = tujuan.parent() {
         std::fs::create_dir_all(induk).map_err(|e| format!("Folder cache gagal dibuat: {e}"))?;
     }
+    /* Unduh ke nama sementara: unduhan yang putus tidak boleh terbaca "siap". */
+    let sementara = tujuan.with_file_name(format!("unduh-{}.tmp", uuid::Uuid::new_v4().simple()));
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         URLDownloadToFileW(
             None,
             &HSTRING::from(url),
-            &HSTRING::from(tujuan.to_string_lossy().to_string()),
+            &HSTRING::from(sementara.to_string_lossy().to_string()),
             0,
             None,
         )
     }
-    .map_err(|e| format!("Tautan tidak dapat diunduh: {e}"))?;
-    if tujuan.is_file() {
-        Ok(())
-    } else {
-        Err("Tautan tidak dapat diunduh.".into())
-    }
+    .map_err(|e| {
+        let _ = std::fs::remove_file(&sementara);
+        format!("Tautan tidak dapat diunduh: {e}")
+    })?;
+    std::fs::rename(&sementara, tujuan).map_err(|_| "Tautan tidak dapat diunduh.".to_string())
 }
 
 /// Jalur lokal untuk sebuah sumber. Tautan diunduh dulu ke cache.
@@ -298,38 +298,28 @@ pub fn unduh_latar(paths: Paths, sumber: String) {
 
 /* ------------------------------------------------------------- pemutaran --- */
 
-/// `Ok(json)` berisi `{ok, message, volume}` seperti 2.3.0.
-pub async fn mainkan(paths: Paths, sumber: &str, volume: i64) -> Value {
+pub async fn mainkan(paths: Paths, sumber: &str, volume: i64) -> Result<(), String> {
     let sumber = sumber.trim().to_string();
     if sumber.is_empty() {
-        return json!({ "ok": false, "message": "Sumber suara kosong.", "volume": 0 });
+        return Err("Sumber suara kosong.".into());
     }
     if sumber.contains('"') {
-        return json!({ "ok": false, "message": "Sumber suara tidak valid.", "volume": 0 });
+        return Err("Sumber suara tidak valid.".into());
     }
-    let jalur = match jalur_lokal(paths, &sumber).await {
-        Ok(p) => p,
-        Err(e) => return json!({ "ok": false, "message": e, "volume": 0 }),
-    };
+    let jalur = jalur_lokal(paths, &sumber).await?;
     let volume = volume.clamp(0, 100);
-    let jalur_kerja = jalur.clone();
-    let hasil = tokio::task::spawn_blocking(move || {
-        kirim(Opsi::Mainkan(jalur_kerja, volume))
-    })
-    .await
-    .ok()
-    .flatten();
-
-    let hasil = match hasil {
-        Some(Balasan::Hasil(r)) => r,
-        _ => Err("Suara tidak dapat diputar.".to_string()),
-    };
-    if let Err(e) = hasil {
-        return json!({ "ok": false, "message": format!("Suara tidak dapat diputar: {e}"), "volume": 0 });
+    let hasil = tokio::task::spawn_blocking(move || kirim(Opsi::Mainkan(jalur, volume)))
+        .await
+        .ok()
+        .flatten();
+    match hasil {
+        Some(Balasan::Hasil(Ok(()))) => {
+            *PEMAIN.lock().unwrap() = Some(Pemain { sumber, volume });
+            Ok(())
+        }
+        Some(Balasan::Hasil(Err(e))) => Err(format!("Suara tidak dapat diputar: {e}")),
+        _ => Err("Suara tidak dapat diputar.".into()),
     }
-
-    *PEMAIN.lock().unwrap() = Some(Pemain { sumber, volume });
-    json!({ "ok": true, "message": "", "volume": volume })
 }
 
 pub fn hentikan() -> Value {
@@ -343,22 +333,46 @@ pub fn hentikan() -> Value {
 }
 
 pub fn status() -> Value {
-    let kunci = PEMAIN.lock().unwrap();
-    let volume = kunci.as_ref().map(|p| p.volume).unwrap_or(100);
-    let Some(p) = kunci.as_ref() else {
-        return json!({ "ok": true, "memutar": false, "sumber": "", "volume": volume });
+    let kini = PEMAIN
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(|p| (p.sumber.clone(), p.volume));
+    let Some((sumber, volume)) = kini else {
+        return json!({ "ok": true, "memutar": false, "sumber": "", "volume": 100 });
     };
     let mode = match kirim(Opsi::Mode) {
         Some(Balasan::Mode(m)) => m,
         _ => String::new(),
     };
     let memutar = mode.trim().eq_ignore_ascii_case("playing");
+    if mode.trim().eq_ignore_ascii_case("stopped") {
+        lupakan_pemain(&sumber);
+    }
     json!({
         "ok": true,
         "memutar": memutar,
-        "sumber": p.sumber,
+        "sumber": sumber,
         "volume": volume,
     })
+}
+
+/// Bersihkan catatan pemutaran yang selesai sendiri, kecuali suara lain sudah
+/// mulai di antaranya.
+fn lupakan_pemain(sumber: &str) {
+    let mut p = PEMAIN.lock().unwrap();
+    if p.as_ref().is_some_and(|p| p.sumber == sumber) {
+        *p = None;
+    }
+}
+
+/// Sumber suara yang sedang berbunyi. Murah kalau tidak ada pemutaran.
+pub fn sedang_main() -> Option<String> {
+    if PEMAIN.lock().unwrap().is_none() {
+        return None;
+    }
+    let s = status();
+    (s["memutar"] == true).then(|| s["sumber"].as_str().unwrap_or("").to_string())
 }
 
 /* --------------------------------------------------------------- unduhan --- */
@@ -407,75 +421,29 @@ pub fn lupakan(paths: &Paths, sumber: &str) {
 
 /* ---------------------------------------------------------------- unggah --- */
 
-pub fn dasar64(teks: &str) -> Option<Vec<u8>> {
-    let mut hasil = Vec::with_capacity(teks.len() / 4 * 3);
-    let mut buf: u32 = 0;
-    let mut bit = 0;
-    for c in teks.bytes() {
-        let v = match c {
-            b'A'..=b'Z' => c - b'A',
-            b'a'..=b'z' => c - b'a' + 26,
-            b'0'..=b'9' => c - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            b'=' | b'\n' | b'\r' | b' ' | b'\t' => continue,
-            _ => return None,
-        } as u32;
-        buf = (buf << 6) | v;
-        bit += 6;
-        if bit >= 8 {
-            bit -= 8;
-            hasil.push((buf >> bit) as u8);
-        }
+/// Simpan berkas suara ke `data/suara`. Mengembalikan jalurnya untuk dipakai
+/// sebagai `sumber`.
+pub fn unggah(paths: &Paths, nama: &str, isi: &[u8]) -> Result<String, String> {
+    let ext = nama.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    if !EKSTENSI.contains(&ext.as_str()) {
+        return Err(
+            "Format suara tidak didukung. Pakai MP3, WAV, M4A, OGG, FLAC, atau AAC.".into(),
+        );
     }
-    Some(hasil)
-}
-
-fn ekstensi_tipe(tipe: &str) -> Option<&'static str> {
-    match tipe {
-        "mpeg" | "mp3" => Some("mp3"),
-        "wav" | "wave" | "x-wav" | "vnd.wave" => Some("wav"),
-        "mp4" | "m4a" | "x-m4a" => Some("m4a"),
-        "ogg" | "oga" => Some("ogg"),
-        "flac" | "x-flac" => Some("flac"),
-        _ => None,
-    }
-}
-
-/// Simpan data URL `data:audio/<tipe>;base64,...` ke `data/suara`.
-/// Mengembalikan jalur berkas untuk dipakai sebagai `sumber`.
-pub fn unggah(paths: &Paths, data_url: &str) -> Result<String, String> {
-    let sisa = data_url
-        .strip_prefix("data:audio/")
-        .ok_or_else(|| "Berkas suara tidak valid.".to_string())?;
-    let (kepala, isi) = sisa
-        .split_once(',')
-        .ok_or_else(|| "Berkas suara tidak valid.".to_string())?;
-    if !kepala.contains("base64") {
-        return Err("Berkas suara tidak valid.".into());
-    }
-    let tipe = kepala.split(';').next().unwrap_or("").to_ascii_lowercase();
-    let ext = ekstensi_tipe(&tipe)
-        .ok_or_else(|| "Format suara tidak didukung (MP3, WAV, M4A, OGG, FLAC).".to_string())?;
-    let data = dasar64(isi).ok_or_else(|| "Berkas suara tidak valid.".to_string())?;
-    if data.is_empty() {
+    if isi.is_empty() {
         return Err("Berkas suara kosong.".into());
     }
-    if data.len() > 25 * 1024 * 1024 {
-        return Err("Berkas suara maksimal 25 MB.".into());
-    }
-    let nama = format!("s_{}.{ext}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
-    let tujuan = paths.suara().join(nama);
-    std::fs::create_dir_all(paths.suara())
-        .map_err(|_| "Berkas suara tidak dapat disimpan.".to_string())?;
-    std::fs::write(&tujuan, &data)
-        .map_err(|_| "Berkas suara tidak dapat disimpan.".to_string())?;
+    let tujuan = paths
+        .suara()
+        .join(format!("{}.{ext}", crate::data::sah::id_baru("s")));
+    crate::data::store::tulis_aman(&tujuan, isi)
+        .map_err(|e| format!("Berkas suara gagal disimpan: {e}"))?;
     Ok(tujuan.to_string_lossy().to_string())
 }
 
 /* ------------------------------------------------------------------ sah --- */
 
-/// Cocokkan item soundboard dari UI dengan aturan 2.3.0.
+/// Periksa item soundboard dari UI.
 pub fn normal_item(nilai: &Value) -> Option<SuaraItem> {
     let sumber = nilai
         .get("sumber")
@@ -515,13 +483,13 @@ pub fn normal_item(nilai: &Value) -> Option<SuaraItem> {
     let volume = nilai.get("volume").and_then(|v| v.as_i64()).unwrap_or(100);
     Some(SuaraItem {
         id,
-        name: if nama.is_empty() { "Suara".into() } else { nama },
+        name: if nama.is_empty() {
+            "Suara".into()
+        } else {
+            nama
+        },
         sumber,
         jenis: jenis.into(),
         volume: volume.clamp(0, 100),
     })
-}
-
-pub fn maks_suara() -> usize {
-    MAKS_SUARA
 }
