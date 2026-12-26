@@ -48,6 +48,7 @@ pub fn router(app: Arc<App>) -> Router {
                 .layer(DefaultBodyLimit::max(600 * MB)),
         )
         .route("/api/audio/status", get(suara::status))
+        .route("/api/audio/perangkat", get(suara::perangkat))
         .route("/api/audio/unduhan", get(suara::unduhan))
         .route("/api/audio/mainkan", post(suara::mainkan))
         .route("/api/audio/hentikan", post(suara::hentikan))

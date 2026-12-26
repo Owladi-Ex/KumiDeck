@@ -403,6 +403,12 @@ pub struct Setelan {
     /// `terang`, `gelap`, atau `sistem`.
     #[serde(default = "terang")]
     pub tema: String,
+    /// Id perangkat Windows yang diatur penggeser volume. Kosong = otomatis.
+    #[serde(default, rename = "perangkatVolume")]
+    pub perangkat_volume: String,
+    /// Id perangkat untuk soundboard. Kosong = otomatis.
+    #[serde(default, rename = "perangkatSuara")]
+    pub perangkat_suara: String,
 }
 
 fn terang() -> String {
@@ -425,6 +431,8 @@ impl Default for Setelan {
             periksa_pembaruan: true,
             tutup_ke_baki: false,
             tema: terang(),
+            perangkat_volume: String::new(),
+            perangkat_suara: String::new(),
         }
     }
 }

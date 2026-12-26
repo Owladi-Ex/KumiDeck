@@ -223,7 +223,7 @@ td:last-child, th:last-child { text-align: right; padding-right: 0; }
 .setelan { max-width: 820px; }
 .setelan-bagian { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 24px; padding: 22px 0; border-top: 1px solid var(--garis); }
 .setelan-bagian:first-child { border-top: 0; padding-top: 6px; }
-.setelan-bagian > div { display: grid; gap: 16px; }
+.setelan-bagian > div, .setelan-grup { display: grid; gap: 16px; }
 .aturan { display: grid; gap: 12px; justify-items: start; }
 .aturan-satu { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 14px; border-radius: 10px; border: 1px solid var(--garis); background: var(--latar); }
 .aturan-satu > .tbl-ikon { align-self: end; justify-self: end; }

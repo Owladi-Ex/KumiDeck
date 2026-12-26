@@ -1,19 +1,26 @@
-//! Soundboard: pemutaran lewat MCI Windows, cache tautan http(s), dan unggah
-//! berkas suara.
+//! Soundboard: pemutaran lewat MediaPlayer Windows, cache tautan http(s), dan
+//! unggah berkas suara.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Sender};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use serde_json::{json, Value};
-use windows::core::PCWSTR;
-use windows::Win32::Media::Multimedia::{mciGetErrorStringW, mciSendStringW};
+use windows::core::HSTRING;
+use windows::Devices::Enumeration::DeviceInformation;
+use windows::Foundation::TypedEventHandler;
+use windows::Media::Core::MediaSource;
+use windows::Media::Playback::{MediaPlayer, MediaPlayerError};
+use windows::Storage::StorageFile;
 
 use crate::core::paths::Paths;
 use crate::data::models::SuaraItem;
 
-const ALIAS: &str = "kdsb";
+/// Berkas lokal terbuka dalam hitungan milidetik; lebih dari ini pasti macet.
+const BATAS_BUKA: Duration = Duration::from_secs(6);
 pub const MAKS_SUARA: usize = 40;
 pub const EKSTENSI: &[&str] = &["mp3", "wav", "m4a", "ogg", "flac", "aac"];
 
@@ -27,19 +34,19 @@ static PEMAIN: Mutex<Option<Pemain>> = Mutex::new(None);
 type Unduhan = (String, i64, String);
 /// Catatan unduhan tautan, dicari dengan alamatnya.
 static UNDUHAN: Mutex<Option<HashMap<String, Unduhan>>> = Mutex::new(None);
-/// Semua perintah MCI dijalankan di satu thread: sebagian driver MCI hanya
-/// menjawab status pada thread yang membuka perangkatnya.
+/// Pemutar hidup di satu thread, jadi perintah yang beruntun tidak berebut.
 static KANAL: OnceLock<Sender<Pesan>> = OnceLock::new();
 
 enum Opsi {
-    Mainkan(PathBuf, i64),
+    /// Berkas, volume, dan id perangkat (kosong = ikut Windows).
+    Mainkan(PathBuf, i64, String),
     Hentikan,
-    Mode,
+    Status,
 }
 
 enum Balasan {
     Hasil(Result<(), String>),
-    Mode(String),
+    Memutar(bool),
 }
 
 struct Pesan {
@@ -47,71 +54,128 @@ struct Pesan {
     balas: Sender<Balasan>,
 }
 
-/* -------------------------------------------------------------------- mci --- */
+/* ---------------------------------------------------------------- pemutar --- */
 
-fn perintah(teks: &str) -> Result<(), String> {
-    let cmd: Vec<u16> = teks.encode_utf16().chain(std::iter::once(0)).collect();
-    let kode = unsafe { mciSendStringW(PCWSTR(cmd.as_ptr()), None, None) };
-    if kode == 0 {
-        return Ok(());
-    }
-    let mut pesan = [0u16; 256];
-    unsafe {
-        let _ = mciGetErrorStringW(kode, &mut pesan);
-    }
-    let akhir = pesan.iter().position(|&c| c == 0).unwrap_or(pesan.len());
-    Err(String::from_utf16_lossy(&pesan[..akhir]))
+struct Pemutar {
+    inti: MediaPlayer,
+    /// Id perangkat yang sedang terpasang; kosong berarti ikut Windows.
+    perangkat: String,
+    /// Dari saat diputar sampai suaranya habis atau dihentikan.
+    berbunyi: Arc<AtomicBool>,
 }
 
-fn tanya(teks: &str) -> Result<String, String> {
-    let cmd: Vec<u16> = teks.encode_utf16().chain(std::iter::once(0)).collect();
-    let mut buf = [0u16; 128];
-    let kode = unsafe { mciSendStringW(PCWSTR(cmd.as_ptr()), Some(&mut buf), None) };
-    if kode != 0 {
-        return Err(format!("MCI {kode}"));
+impl Pemutar {
+    fn baru(perangkat: &str) -> windows::core::Result<Self> {
+        let inti = MediaPlayer::new()?;
+        /* Tanpa ini, efek suara muncul sebagai "lagu yang diputar". */
+        inti.CommandManager()?.SetIsEnabled(false)?;
+        if !perangkat.is_empty() {
+            /* Bentuk id yang diminta WinRT: id MMDevice dibungkus jenis antarmukanya. */
+            let id =
+                format!("\\\\?\\SWD#MMDEVAPI#{perangkat}#{{e6327cad-dcec-4949-ae8a-991e976a79d2}}");
+            let info = DeviceInformation::CreateFromIdAsync(&HSTRING::from(id))?.join()?;
+            inti.SetAudioDevice(&info)?;
+        }
+        let berbunyi = Arc::new(AtomicBool::new(false));
+        let habis = Arc::clone(&berbunyi);
+        inti.MediaEnded(&TypedEventHandler::new(move |_, _| {
+            habis.store(false, Ordering::SeqCst);
+            Ok(())
+        }))?;
+        Ok(Self {
+            inti,
+            perangkat: perangkat.into(),
+            berbunyi,
+        })
     }
-    let akhir = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-    Ok(String::from_utf16_lossy(&buf[..akhir]))
+
+    fn putar(&self, jalur: &Path, volume: i64) -> Result<(), String> {
+        let windows = |e: windows::core::Error| e.message().trim().to_string();
+        let jalur = std::path::absolute(jalur).map_err(|e| e.to_string())?;
+        let berkas = StorageFile::GetFileFromPathAsync(&HSTRING::from(jalur.as_os_str()))
+            .and_then(|o| o.join())
+            .map_err(windows)?;
+        let sumber = MediaSource::CreateFromStorageFile(&berkas).map_err(windows)?;
+
+        let (tx, rx) = channel::<Result<(), String>>();
+        let gagal = tx.clone();
+        let t1 = self
+            .inti
+            .MediaOpened(&TypedEventHandler::new(move |_, _| {
+                let _ = tx.send(Ok(()));
+                Ok(())
+            }))
+            .map_err(windows)?;
+        let t2 = self
+            .inti
+            .MediaFailed(&TypedEventHandler::new(
+                move |_,
+                      e: windows::core::Ref<
+                    '_,
+                    windows::Media::Playback::MediaPlayerFailedEventArgs,
+                >| {
+                    let jenis = e.as_ref().and_then(|e| e.Error().ok());
+                    let _ = gagal.send(Err(match jenis {
+                        Some(MediaPlayerError::DecodingError)
+                        | Some(MediaPlayerError::SourceNotSupported) => {
+                            "Windows tidak mengenali format berkasnya."
+                        }
+                        _ => "perangkat suaranya tidak bisa dibuka.",
+                    }
+                    .into()));
+                    Ok(())
+                },
+            ))
+            .map_err(windows)?;
+        let hasil = (|| {
+            self.inti
+                .SetVolume(volume as f64 / 100.0)
+                .map_err(windows)?;
+            self.inti.SetSource(&sumber).map_err(windows)?;
+            self.berbunyi.store(true, Ordering::SeqCst);
+            self.inti.Play().map_err(windows)?;
+            rx.recv_timeout(BATAS_BUKA)
+                .unwrap_or_else(|_| Err("berkasnya terlalu lama dibuka.".into()))
+        })();
+        let _ = self.inti.RemoveMediaOpened(t1);
+        let _ = self.inti.RemoveMediaFailed(t2);
+        if hasil.is_err() {
+            self.berhenti();
+        }
+        hasil
+    }
+
+    fn berhenti(&self) {
+        self.berbunyi.store(false, Ordering::SeqCst);
+        let _ = self.inti.Pause();
+        let _ = self
+            .inti
+            .SetSource(None::<&windows::Media::Playback::IMediaPlaybackSource>);
+    }
+
+    fn memutar(&self) -> bool {
+        self.berbunyi.load(Ordering::SeqCst)
+    }
 }
 
-fn tutup() {
-    let _ = perintah(&format!("stop {ALIAS}"));
-    let _ = perintah(&format!("close {ALIAS}"));
-}
-
-/* ---------------------------------------------------------------- pekerja --- */
-
-fn buka_dan_putar(jalur: &Path, volume: i64) -> Result<(), String> {
-    let buka = |jenis: Option<&str>| -> Result<(), String> {
-        let teks = match jenis {
-            Some(j) => format!("open \"{}\" type {j} alias {ALIAS}", jalur.display()),
-            None => format!("open \"{}\" alias {ALIAS}", jalur.display()),
-        };
-        perintah(&teks)
-    };
-    let wav = jalur
-        .extension()
-        .map(|e| e.eq_ignore_ascii_case("wav"))
-        .unwrap_or(false);
-
-    tutup();
-    let mut hasil = if wav {
-        buka(Some("waveaudio"))
-    } else {
-        buka(Some("mpegvideo"))
-    };
+fn mainkan_di(
+    pemutar: &mut Option<Pemutar>,
+    jalur: &Path,
+    volume: i64,
+    perangkat: &str,
+) -> Result<(), String> {
+    if pemutar.as_ref().is_some_and(|p| p.perangkat != perangkat) {
+        *pemutar = None;
+    }
+    if pemutar.is_none() {
+        *pemutar = Some(Pemutar::baru(perangkat).map_err(|e| e.message())?);
+    }
+    let hasil = pemutar.as_ref().unwrap().putar(jalur, volume);
     if hasil.is_err() {
-        hasil = buka(Some("mpegvideo"));
+        /* Perangkatnya mungkin dicabut; pemutar berikutnya mulai bersih. */
+        *pemutar = None;
     }
-    if hasil.is_err() {
-        hasil = buka(None);
-    }
-    if hasil.is_err() && wav {
-        hasil = buka(Some("waveaudio"));
-    }
-    hasil?;
-    let _ = perintah(&format!("setaudio {ALIAS} volume to {}", volume * 10));
-    perintah(&format!("play {ALIAS}"))
+    hasil
 }
 
 fn kanal() -> &'static Sender<Pesan> {
@@ -120,26 +184,22 @@ fn kanal() -> &'static Sender<Pesan> {
         std::thread::Builder::new()
             .name("soundboard".into())
             .spawn(move || {
-                let mut ada = false;
+                use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+                let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+                let mut pemutar: Option<Pemutar> = None;
                 while let Ok(p) = rx.recv() {
                     let balas = match p.opsi {
-                        Opsi::Mainkan(jalur, volume) => {
-                            let hasil = buka_dan_putar(&jalur, volume);
-                            ada = hasil.is_ok();
-                            Balasan::Hasil(hasil)
+                        Opsi::Mainkan(jalur, volume, perangkat) => {
+                            Balasan::Hasil(mainkan_di(&mut pemutar, &jalur, volume, &perangkat))
                         }
                         Opsi::Hentikan => {
-                            tutup();
-                            ada = false;
+                            if let Some(p) = &pemutar {
+                                p.berhenti();
+                            }
                             Balasan::Hasil(Ok(()))
                         }
-                        Opsi::Mode => {
-                            let mode = if ada {
-                                tanya(&format!("status {ALIAS} mode")).unwrap_or_default()
-                            } else {
-                                String::new()
-                            };
-                            Balasan::Mode(mode)
+                        Opsi::Status => {
+                            Balasan::Memutar(pemutar.as_ref().is_some_and(Pemutar::memutar))
                         }
                     };
                     let _ = p.balas.send(balas);
@@ -221,7 +281,6 @@ fn catat_unduhan(url: &str, status: &str, persen: i64, pesan: &str) {
 }
 
 fn unduh(url: &str, tujuan: &Path) -> Result<(), String> {
-    use windows::core::HSTRING;
     use windows::Win32::System::Com::Urlmon::URLDownloadToFileW;
     use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 
@@ -298,7 +357,7 @@ pub fn unduh_latar(paths: Paths, sumber: String) {
 
 /* ------------------------------------------------------------- pemutaran --- */
 
-pub async fn mainkan(paths: Paths, sumber: &str, volume: i64) -> Result<(), String> {
+pub async fn mainkan(paths: Paths, sumber: &str, volume: i64, pilihan: &str) -> Result<(), String> {
     let sumber = sumber.trim().to_string();
     if sumber.is_empty() {
         return Err("Sumber suara kosong.".into());
@@ -308,10 +367,14 @@ pub async fn mainkan(paths: Paths, sumber: &str, volume: i64) -> Result<(), Stri
     }
     let jalur = jalur_lokal(paths, &sumber).await?;
     let volume = volume.clamp(0, 100);
-    let hasil = tokio::task::spawn_blocking(move || kirim(Opsi::Mainkan(jalur, volume)))
-        .await
-        .ok()
-        .flatten();
+    let pilihan = pilihan.to_string();
+    let hasil = tokio::task::spawn_blocking(move || {
+        let perangkat = crate::actions::perangkat::untuk_suara(&pilihan).unwrap_or_default();
+        kirim(Opsi::Mainkan(jalur, volume, perangkat))
+    })
+    .await
+    .ok()
+    .flatten();
     match hasil {
         Some(Balasan::Hasil(Ok(()))) => {
             *PEMAIN.lock().unwrap() = Some(Pemain { sumber, volume });
@@ -341,12 +404,8 @@ pub fn status() -> Value {
     let Some((sumber, volume)) = kini else {
         return json!({ "ok": true, "memutar": false, "sumber": "", "volume": 100 });
     };
-    let mode = match kirim(Opsi::Mode) {
-        Some(Balasan::Mode(m)) => m,
-        _ => String::new(),
-    };
-    let memutar = mode.trim().eq_ignore_ascii_case("playing");
-    if mode.trim().eq_ignore_ascii_case("stopped") {
+    let memutar = matches!(kirim(Opsi::Status), Some(Balasan::Memutar(true)));
+    if !memutar {
         lupakan_pemain(&sumber);
     }
     json!({

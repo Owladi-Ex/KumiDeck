@@ -32,7 +32,7 @@ fn pantau(app: &App) {
 
         if app.hub.jumlah() > 0 {
             if putaran.is_multiple_of(PUTARAN_AUDIO) {
-                volume = audio::baca()
+                volume = audio::baca(&deck.settings.perangkat_volume)
                     .map(|(p, m)| json!({ "persen": p, "mute": m }))
                     .unwrap_or(Value::Null);
                 mic = json!(audio::mikrofon_senyap());
