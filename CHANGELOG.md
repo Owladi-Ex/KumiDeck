@@ -3,7 +3,7 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/) dan
 versi mengikuti [SemVer](https://semver.org/lang/id/).
 
-## [3.0.0] - Belum dirilis
+## [3.0.0] - 2026-12-26
 
 **"Rombak"**: tampilan ditulis ulang, celah keamanan ditutup, dan bug yang
 merusak papan diperbaiki. Papan, ikon, suara, sertifikat, dan ponsel yang sudah
