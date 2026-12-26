@@ -1,0 +1,40 @@
+name: Periksa
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: native-rs/kumideck
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native-rs/kumideck
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+
+  tampilan:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native-rs/kumideck
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: cargo build --locked --manifest-path native-rs/kumideck/Cargo.toml
+      - run: node uji/semua.mjs
